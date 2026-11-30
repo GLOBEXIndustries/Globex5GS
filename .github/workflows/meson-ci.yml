@@ -1,4 +1,4 @@
-name: Meson Continuous Integration
+name: Globex5GS Meson Continuous Integration
 on: [push, pull_request]
 
 jobs:
@@ -67,9 +67,9 @@ jobs:
           meson setup build
       env:
         CC: gcc
-    - name : Build Open5GS
+    - name: Build Globex5GS
       run: ninja -C build
-    - name: Test Open5GS
+    - name: Test Globex5GS
       run: sudo meson test -C build -v -t 3
 
   ubuntu-latest:
@@ -77,16 +77,16 @@ jobs:
     runs-on: ubuntu-latest
     services:
       mongodb:
-        image: mongo
+        image: mongo:8.0
         ports:
           - 27017:27017
     steps:
-    - name: Create the TUN device with the interface name `ogstun`.
+    - name: Configure the Globex5GS TUN interface
       run: |
-          sudo ip tuntap add name ogstun mode tun
-          sudo ip addr add 10.45.0.1/16 dev ogstun
-          sudo ip addr add 2001:db8:cafe::1/48 dev ogstun
-          sudo ip link set ogstun up
+          sudo ip tuntap add name glbxtun mode tun user "$(id -u)"
+          sudo ip addr add 10.30.100.1/22 dev glbxtun
+          sudo ip addr add 2001:db8:cafe::1/48 dev glbxtun
+          sudo ip link set glbxtun up
     - name: Install the dependencies for building the source code.
       run: |
           sudo apt update
@@ -97,7 +97,7 @@ jobs:
       run: meson setup build
       env:
         CC: gcc
-    - name : Build Open5GS
+    - name: Build Globex5GS
       run: ninja -C build
-    - name: Test Open5GS
+    - name: Test Globex5GS
       run: meson test -C build -v -t 3

@@ -1322,9 +1322,75 @@ void test_sess_remove(test_sess_t *sess)
     if (sess->dnn)
         ogs_free(sess->dnn);
 
+    OGS_NAS_CLEAR_DATA(&sess->network_pco);
     test_bearer_remove_all(sess);
 
     ogs_pool_free(&test_sess_pool, sess);
+}
+
+void test_sess_check_default_network(abts_case *tc, const test_sess_t *sess,
+        bool use_ipcp)
+{
+    ogs_pco_t pco;
+    uint32_t expected[2], actual[2] = {0};
+    uint32_t first = 0, last = 0;
+    unsigned int count = 0;
+    int i;
+
+    if (sess->ue_ip.ipv4) {
+        ogs_assert(inet_pton(AF_INET, "10.30.100.2", &first) == 1);
+        ogs_assert(inet_pton(AF_INET, "10.30.103.254", &last) == 1);
+        ABTS_TRUE(tc, be32toh(sess->ue_ip.addr) >= be32toh(first) &&
+                be32toh(sess->ue_ip.addr) <= be32toh(last));
+        ABTS_TRUE(tc, sess->network_pco.buffer && sess->network_pco.length);
+    }
+    if (!sess->network_pco.buffer || !sess->network_pco.length)
+        return;
+
+    ABTS_INT_EQUAL(tc, sess->network_pco.length,
+            ogs_pco_parse(&pco, sess->network_pco.buffer,
+                sess->network_pco.length));
+    ogs_assert(inet_pton(AF_INET, "10.20.100.6", &expected[0]) == 1);
+    ogs_assert(inet_pton(AF_INET, "10.20.100.7", &expected[1]) == 1);
+
+    for (i = 0; i < pco.num_of_id; i++) {
+        const ogs_pco_id_t *id = &pco.ids[i];
+
+        ABTS_TRUE(tc, id->id != OGS_PCO_ID_DNS_SERVER_IPV6_ADDRESS_REQUEST);
+        if (!use_ipcp && id->id == OGS_PCO_ID_DNS_SERVER_IPV4_ADDRESS_REQUEST) {
+            ABTS_INT_EQUAL(tc, OGS_IPV4_LEN, id->len);
+            if (id->len == OGS_IPV4_LEN && count < OGS_ARRAY_SIZE(actual))
+                memcpy(&actual[count], id->data, OGS_IPV4_LEN);
+            count++;
+        } else if (use_ipcp &&
+                id->id == OGS_PCO_ID_INTERNET_PROTOCOL_CONTROL_PROTOCOL) {
+            /* The EPS fixture sends separate IPCP requests for each server. */
+            const ogs_pco_ipcp_t *ipcp = id->data;
+            const int option_length = sizeof(ogs_pco_ipcp_options_t);
+            const int packet_length =
+                    offsetof(ogs_pco_ipcp_t, options) + option_length;
+
+            ABTS_INT_EQUAL(tc, packet_length, id->len);
+            ABTS_TRUE(tc, count < OGS_ARRAY_SIZE(actual));
+            if (id->len != packet_length || count >= OGS_ARRAY_SIZE(actual))
+                continue;
+
+            ABTS_INT_EQUAL(tc, 2, ipcp->code); /* Configure-Ack */
+            ABTS_INT_EQUAL(tc, packet_length, be16toh(ipcp->len));
+            ABTS_INT_EQUAL(tc, option_length, ipcp->options[0].len);
+            ABTS_INT_EQUAL(tc, count ? OGS_IPCP_OPT_SECONDARY_DNS :
+                    OGS_IPCP_OPT_PRIMARY_DNS, ipcp->options[0].type);
+            actual[count++] = ipcp->options[0].addr;
+        }
+    }
+
+    if (sess->ue_ip.ipv4) {
+        ABTS_INT_EQUAL(tc, OGS_ARRAY_SIZE(expected), count);
+        ABTS_TRUE(tc, expected[0] == actual[0]);
+        ABTS_TRUE(tc, expected[1] == actual[1]);
+    } else {
+        ABTS_INT_EQUAL(tc, 0, count);
+    }
 }
 
 void test_sess_remove_all(test_ue_t *test_ue)

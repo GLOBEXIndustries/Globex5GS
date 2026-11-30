@@ -2,6 +2,8 @@
 title: Roaming
 ---
 
+> **Upstream Open5GS reference.** These instructions and observations describe the upstream stack. Use the [Globex5GS installation and migration guide]({{ '/globex5gs/INSTALLATION.md' | relative_url }}) for this fork's names, paths and defaults.
+
 ## 0. Introduction
 
 This document explains how to install and test 5G Core Roaming using Open5GS. Since roaming cannot be tested with UERANSIM, we use Open5GS's built-in test environment.

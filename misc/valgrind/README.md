@@ -1,20 +1,9 @@
+# Globex5GS Valgrind notes
 
-* Memory Leak Check
-user@host ~/Documents/git/open5gs$ \
-    sudo valgrind --leak-check=full --show-leak-kinds=all \
-    --suppressions=support/valgrind/mongoc.suppressions \
-    --suppressions=support/valgrind/freeDiameter.suppressions \
-    ./test/testepc
+Use a debug build on Linux. The unit suite can run without the MongoDB instance or TUN required by integration tests.
 
-* Generate Suppression File
-user@host ~/Documents/git/open5gs$ \
-    sudo valgrind --leak-check=full --show-reachable=yes --error-limit=no \
-    --gen-suppressions=all --log-file=support/valgrind/test.log \
-    --suppressions=support/valgrind/mongoc.suppressions \
-    ./test/testepc
+```sh
+meson test -C build-debug --no-rebuild --suite unit --wrapper 'valgrind --error-exitcode=1 --leak-check=full --show-leak-kinds=all'
+```
 
-user@host ~/Documents/git/open5gs/support/valgrind$ \
-    sudo chown user:user test.log
-
-user@host ~/Documents/git/open5gs/support/valgrind$ \
-    cat ./test.log | ./parse_suppressions.sh > test.supp
+Keep Meson output and any Valgrind logs in the private build workspace. For integration analysis, run inside the [isolated test environment](../../docs/globex5gs/TESTING.md) and reuse the `mongoc.suppressions` and `freeDiameter.suppressions` in this directory where applicable. The [validation record](../../docs/globex5gs/PHASE-0.5.md) documents observed baseline results.

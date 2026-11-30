@@ -1,9 +1,13 @@
 #!/bin/sh
+set -eu
 
-docker compose run --rm test
-TAG=focal docker compose run --rm test
-DIST=fedora docker compose run --rm test
-DIST=debian docker compose run --rm test
-#DIST=alpine docker compose run --rm test
+test_distribution() {
+    docker compose build base
+    docker compose build build
+    docker compose run --rm test
+}
 
-docker rm $(docker ps -qa --no-trunc --filter "status=exited")
+test_distribution
+TAG=focal test_distribution
+DIST=fedora test_distribution
+DIST=debian test_distribution

@@ -52,6 +52,7 @@ ogs_pkbuf_t *testgsm_build_pdu_session_establishment_request(
         0x80, 0x80, 0x21, 0x10, 0x01, 0x00, 0x00, 0x10, 0x81, 0x06, 0x00, 0x00, 0x00, 0x00,
         0x83, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0c, 0x00, 0x00, 0x0d, 0x00, 0x00, 0x02, 0x00, 0x00,
         0x0a, 0x00, 0x00, 0x10, 0x00 };
+    uint8_t ue_pco_ipv6[] = {0x80, 0x00, 0x03, 0x00}; /* IPv6 DNS request */
 
     test_ue_t *test_ue = NULL;
     ogs_pkbuf_t *pkbuf = NULL;
@@ -93,8 +94,13 @@ ogs_pkbuf_t *testgsm_build_pdu_session_establishment_request(
     if (test_sess->pdu_session_establishment_param.epco) {
         pdu_session_establishment_request->presencemask |=
             OGS_NAS_5GS_PDU_SESSION_ESTABLISHMENT_REQUEST_EXTENDED_PROTOCOL_CONFIGURATION_OPTIONS_PRESENT;
-        extended_protocol_configuration_options->length = sizeof(ue_pco);
-        extended_protocol_configuration_options->buffer = ue_pco;
+        if (test_sess->pdu_session_type == OGS_PDU_SESSION_TYPE_IPV6) {
+            extended_protocol_configuration_options->length = sizeof(ue_pco_ipv6);
+            extended_protocol_configuration_options->buffer = ue_pco_ipv6;
+        } else {
+            extended_protocol_configuration_options->length = sizeof(ue_pco);
+            extended_protocol_configuration_options->buffer = ue_pco;
+        }
     }
 
     return ogs_nas_5gs_plain_encode(&message);

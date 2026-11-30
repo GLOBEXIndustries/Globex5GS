@@ -8,3 +8,8 @@
 .gitignore
 .github
 build
+.globex5gs-local
+webui/node_modules
+webui/.next
+**/.env
+**/.env.*

@@ -1,4 +1,4 @@
-process.env.DB_URI = process.env.DB_URI || 'mongodb://127.0.0.1/open5gs';
+process.env.DB_URI = process.env.DB_URI || 'mongodb://127.0.0.1/globex5gs';
 
 const _hostname = process.env.HOSTNAME || 'localhost';
 const port = process.env.PORT || 9999;
@@ -75,6 +75,7 @@ co(function* () {
   server.use(methodOverride());
 
   server.use(session({
+    name: 'globex5gs.sid',
     secret: secret,
     store: MongoStore.create({
       mongoUrl: process.env.DB_URI,
@@ -115,7 +116,10 @@ co(function* () {
 
   server.listen(port, _hostname, err => {
     if (err) throw err;
-    console.log('> Ready on http://' + _hostname + ':' + port);
+    console.log('Globex5GS WebUI ready on http://' + _hostname + ':' + port);
   });
 })
-.catch(error => console.error(error.stack));
+.catch(error => {
+  console.error(error.stack);
+  process.exitCode = 1;
+});

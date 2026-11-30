@@ -2,6 +2,8 @@
 title: Open5GS JSON infoAPI for accessing UE, gNB/eNB, and session data
 ---
 
+> **Upstream Open5GS reference.** These instructions and observations describe the upstream stack. Use the [Globex5GS installation and migration guide]({{ '/globex5gs/INSTALLATION.md' | relative_url }}) for this fork's names, paths and defaults.
+
 ## How it works
 
 Open5GS has a lightweight HTTP server (already used for `/metrics`) embedded in some NFs.  

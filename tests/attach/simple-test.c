@@ -164,6 +164,8 @@ static void test1_func(abts_case *tc, void *data)
     recvbuf = testenb_s1ap_read(s1ap);
     ABTS_PTR_NOTNULL(tc, recvbuf);
     tests1ap_recv(test_ue, recvbuf);
+    ABTS_TRUE(tc, sess->ue_ip.ipv4 && sess->ue_ip.ipv6);
+    test_sess_check_default_network(tc, sess, true);
 
     /* Send UE Capability Info Indication */
     sendbuf = tests1ap_build_ue_radio_capability_info_indication(test_ue);

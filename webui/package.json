@@ -1,10 +1,11 @@
 {
-  "name": "open5gs",
+  "name": "globex5gs",
   "version": "2.8.0",
-  "description": "Open5gs",
+  "description": "Globex5GS network administration",
   "main": "index.js",
-  "repository": "https://github.com/open5gs/open5gs/webui",
-  "author": "Open5gs Group",
+  "repository": "https://github.com/GLOBEXIndustries/Globex5GS",
+  "author": "Globex Industries",
+  "contributors": ["Open5GS Group"],
   "license": "AGPL-3.0",
   "dependencies": {
     "axios": "^0.27.2",

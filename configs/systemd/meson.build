@@ -16,24 +16,24 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 systemd_conf_in = '''
-    open5gs-mmed.service
-    open5gs-sgwcd.service
-    open5gs-smfd.service
-    open5gs-amfd.service
-    open5gs-sgwud.service
-    open5gs-upfd.service
-    open5gs-hssd.service
-    open5gs-pcrfd.service
-    open5gs-nrfd.service
-    open5gs-scpd.service
-    open5gs-seppd.service
-    open5gs-ausfd.service
-    open5gs-udmd.service
-    open5gs-pcfd.service
-    open5gs-nssfd.service
-    open5gs-bsfd.service
-    open5gs-udrd.service
-    open5gs-eird.service
+    globex5gs-mmed.service
+    globex5gs-sgwcd.service
+    globex5gs-smfd.service
+    globex5gs-amfd.service
+    globex5gs-sgwud.service
+    globex5gs-upfd.service
+    globex5gs-hssd.service
+    globex5gs-pcrfd.service
+    globex5gs-nrfd.service
+    globex5gs-scpd.service
+    globex5gs-seppd.service
+    globex5gs-ausfd.service
+    globex5gs-udmd.service
+    globex5gs-pcfd.service
+    globex5gs-nssfd.service
+    globex5gs-bsfd.service
+    globex5gs-udrd.service
+    globex5gs-eird.service
 '''.split()
 
 foreach file : systemd_conf_in
@@ -44,8 +44,8 @@ foreach file : systemd_conf_in
 endforeach
 
 systemd_conf = '''
-    99-open5gs.netdev
-    99-open5gs.network        
+    99-globex5gs.netdev
+    99-globex5gs.network
 '''.split()
 
 foreach file : systemd_conf

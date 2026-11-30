@@ -1,15 +1,19 @@
 ARG dist=ubuntu
 ARG tag=latest
-ARG username=acetcom
-FROM ${username}/${dist}-${tag}-open5gs-base
+ARG username=globex5gs
+FROM ${username}/${dist}-${tag}-globex5gs-base
 
-LABEL org.opencontainers.image.authors="Sukchan Lee <acetcom@gmail.com>"
+LABEL org.opencontainers.image.authors="Sukchan Lee <acetcom@gmail.com>" \
+      org.opencontainers.image.vendor="Globex Industries" \
+      org.opencontainers.image.title="Globex5GS" \
+      org.opencontainers.image.source="https://github.com/GLOBEXIndustries/Globex5GS"
 
-WORKDIR /open5gs
+WORKDIR /globex5gs
 COPY docker/build/setup.sh /root
-COPY ./ /open5gs
+COPY ./ /globex5gs
 
-ADD https://github.com/ufoscout/docker-compose-wait/releases/download/2.9.0/wait /wait
-RUN chmod +x /wait
-
-RUN meson build && ninja -C build install
+RUN meson setup build --sysconfdir=/etc --localstatedir=/var -Dinstall_host_configuration=false && \
+    ninja -C build && \
+    DESTDIR=/tmp/globex5gs-stage meson install -C build && \
+    cp -a /tmp/globex5gs-stage/. / && \
+    rm -rf /tmp/globex5gs-stage

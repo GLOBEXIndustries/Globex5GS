@@ -139,7 +139,7 @@ int ogs_app_initialize(
      */
     if (ogs_app()->version) {
         ogs_log_print(OGS_LOG_INFO,
-                "Open5GS daemon %s\n\n", ogs_app()->version);
+                "Globex5GS daemon %s\n\n", ogs_app()->version);
 
         ogs_info("Configuration: '%s'", ogs_app()->file);
 
@@ -280,7 +280,7 @@ static void parse_config_logger_file(ogs_yaml_iter_t *logger_iter,
 
     /* Legacy format:
      *   logger:
-     *     file: /var/log/open5gs/mme.log */
+     *     file: /var/log/globex5gs/mme.log */
     if (!strcmp(logger_key, "file") && ogs_yaml_iter_has_value(logger_iter)) {
         ogs_app()->logger.file = ogs_yaml_iter_value(logger_iter);
 
@@ -301,7 +301,7 @@ static void parse_config_logger_file(ogs_yaml_iter_t *logger_iter,
      *     default:
      *       timestamp: false
      *     file:
-     *       path: /var/log/open5gs/mme.log
+     *       path: /var/log/globex5gs/mme.log
      *       timestamp: true */
     ogs_yaml_iter_recurse(logger_iter, &iter);
     while (ogs_yaml_iter_next(&iter)) {

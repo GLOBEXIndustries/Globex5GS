@@ -3,6 +3,8 @@ title: VoLTE Setup with Kamailio IMS and Open5GS
 head_inline: "<style> .blue { color: blue; } </style>"
 ---
 
+> **Upstream Open5GS reference.** These instructions and observations describe the upstream stack. Use the [Globex5GS installation and migration guide]({{ '/globex5gs/INSTALLATION.md' | relative_url }}) for this fork's names, paths and defaults.
+
 Setup description:
 - MCC: 001, MNC: 01
 - Single OpenStack VM with Kamailio IMS and Open5GS (Internal IP 10.4.128.21 and Floating IP 172.24.15.30)

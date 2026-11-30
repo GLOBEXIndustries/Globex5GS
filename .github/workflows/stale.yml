@@ -6,7 +6,8 @@ on:
 
 jobs:
   stale:
-
+    # Retain upstream behavior without adopting its triage policy on forks.
+    if: github.repository == 'open5gs/open5gs'
     runs-on: ubuntu-latest
     permissions:
       issues: write

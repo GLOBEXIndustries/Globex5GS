@@ -7,6 +7,8 @@ on:
 permissions: {}
 jobs:
  Fuzzing:
+   # The corpus and integration belong to the upstream OSS-Fuzz project.
+   if: github.repository == 'open5gs/open5gs'
    runs-on: ubuntu-latest
    permissions:
      security-events: write

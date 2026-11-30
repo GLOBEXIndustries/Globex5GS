@@ -24,6 +24,9 @@
 static void test1_func(abts_case *tc, void *data)
 {
     int rv;
+    const uint8_t pdu_session_type = *(const uint8_t *)data;
+    const bool ipv4 = pdu_session_type != OGS_PDU_SESSION_TYPE_IPV6;
+    const bool ipv6 = pdu_session_type != OGS_PDU_SESSION_TYPE_IPV4;
     ogs_socknode_t *ngap;
     ogs_socknode_t *gtpu;
     ogs_pkbuf_t *gmmbuf;
@@ -40,6 +43,7 @@ static void test1_func(abts_case *tc, void *data)
     test_bearer_t *qos_flow = NULL;
 
     bson_t *doc = NULL;
+    char msin[11];
 
     /* Setup Test UE & Session Context */
     memset(&mobile_identity_suci, 0, sizeof(mobile_identity_suci));
@@ -53,7 +57,9 @@ static void test1_func(abts_case *tc, void *data)
     mobile_identity_suci.protection_scheme_id = OGS_PROTECTION_SCHEME_NULL;
     mobile_identity_suci.home_network_pki_value = 0;
 
-    test_ue = test_ue_add_by_suci(&mobile_identity_suci, "0000203190");
+    ogs_snprintf(msin, sizeof(msin), "000020319%u",
+            (unsigned int)pdu_session_type);
+    test_ue = test_ue_add_by_suci(&mobile_identity_suci, msin);
     ogs_assert(test_ue);
 
     test_ue->nr_cgi.cell_id = 0x40001;
@@ -75,7 +81,7 @@ static void test1_func(abts_case *tc, void *data)
     ABTS_PTR_NOTNULL(tc, gtpu);
 
     /* Send NG-Setup Reqeust */
-    sendbuf = testngap_build_ng_setup_request(0x4000, 22);
+    sendbuf = testngap_build_ng_setup_request(0x4000 + pdu_session_type, 22);
     ABTS_PTR_NOTNULL(tc, sendbuf);
     rv = testgnb_ngap_send(ngap, sendbuf);
     ABTS_INT_EQUAL(tc, OGS_OK, rv);
@@ -185,6 +191,7 @@ static void test1_func(abts_case *tc, void *data)
     /* Send PDU session establishment request */
     sess = test_sess_add_by_dnn_and_psi(test_ue, "internet", 5);
     ogs_assert(sess);
+    sess->pdu_session_type = pdu_session_type;
 
     sess->ul_nas_transport_param.request_type =
         OGS_NAS_5GS_REQUEST_TYPE_INITIAL;
@@ -210,6 +217,9 @@ static void test1_func(abts_case *tc, void *data)
     recvbuf = testgnb_ngap_read(ngap);
     ABTS_PTR_NOTNULL(tc, recvbuf);
     testngap_recv(test_ue, recvbuf);
+    ABTS_INT_EQUAL(tc, ipv4, sess->ue_ip.ipv4);
+    ABTS_INT_EQUAL(tc, ipv6, sess->ue_ip.ipv6);
+    test_sess_check_default_network(tc, sess, false);
     ABTS_INT_EQUAL(tc,
             NGAP_ProcedureCode_id_PDUSessionResourceSetup,
             test_ue->ngap_procedure_code);
@@ -217,8 +227,10 @@ static void test1_func(abts_case *tc, void *data)
     /* Send GTP-U ICMP Packet */
     qos_flow = test_qos_flow_find_by_qfi(sess, 1);
     ogs_assert(qos_flow);
-    rv = test_gtpu_send_ping(gtpu, qos_flow, TEST_PING_IPV4);
-    ABTS_INT_EQUAL(tc, OGS_OK, rv);
+    if (ipv4) {
+        rv = test_gtpu_send_ping(gtpu, qos_flow, TEST_PING_IPV4);
+        ABTS_INT_EQUAL(tc, OGS_OK, rv);
+    }
 
     /* Send PDUSessionResourceSetupResponse */
     sendbuf = testngap_sess_build_pdu_session_resource_setup_response(sess);
@@ -226,39 +238,38 @@ static void test1_func(abts_case *tc, void *data)
     rv = testgnb_ngap_send(ngap, sendbuf);
     ABTS_INT_EQUAL(tc, OGS_OK, rv);
 
-    /* Receive GTP-U ICMP Packet */
-    recvbuf = testgnb_gtpu_read(gtpu);
-    ABTS_PTR_NOTNULL(tc, recvbuf);
-    ogs_pkbuf_free(recvbuf);
+    if (ipv4) {
+        /* Receive the buffered IPv4 response and issue a second probe. */
+        recvbuf = testgnb_gtpu_read(gtpu);
+        ABTS_PTR_NOTNULL(tc, recvbuf);
+        ogs_pkbuf_free(recvbuf);
 
-    /* Send GTP-U ICMP Packet */
-    rv = test_gtpu_send_ping(gtpu, qos_flow, TEST_PING_IPV4);
-    ABTS_INT_EQUAL(tc, OGS_OK, rv);
+        rv = test_gtpu_send_ping(gtpu, qos_flow, TEST_PING_IPV4);
+        ABTS_INT_EQUAL(tc, OGS_OK, rv);
 
-    /* Receive GTP-U ICMP Packet */
-    recvbuf = testgnb_gtpu_read(gtpu);
-    ABTS_PTR_NOTNULL(tc, recvbuf);
-    ogs_pkbuf_free(recvbuf);
+        recvbuf = testgnb_gtpu_read(gtpu);
+        ABTS_PTR_NOTNULL(tc, recvbuf);
+        ogs_pkbuf_free(recvbuf);
+    }
 
-    /* Send GTP-U Router Solicitation */
-    rv = test_gtpu_send_slacc_rs(gtpu, qos_flow);
-    ABTS_INT_EQUAL(tc, OGS_OK, rv);
+    if (ipv6) {
+        /* Send Router Solicitation and learn the advertised IPv6 prefix. */
+        rv = test_gtpu_send_slacc_rs(gtpu, qos_flow);
+        ABTS_INT_EQUAL(tc, OGS_OK, rv);
 
-    /* Receive GTP-U Router Advertisement */
-    recvbuf = test_gtpu_read(gtpu);
-    ABTS_PTR_NOTNULL(tc, recvbuf);
-    testgtpu_recv(test_ue, recvbuf);
+        recvbuf = testgnb_gtpu_read(gtpu);
+        ABTS_PTR_NOTNULL(tc, recvbuf);
+        testgtpu_recv(test_ue, recvbuf);
 
 #if !defined(__FreeBSD__)
-    /* Send GTP-U ICMP Packet */
-    rv = test_gtpu_send_ping(gtpu, qos_flow, TEST_PING_IPV6);
-    ABTS_INT_EQUAL(tc, OGS_OK, rv);
+        rv = test_gtpu_send_ping(gtpu, qos_flow, TEST_PING_IPV6);
+        ABTS_INT_EQUAL(tc, OGS_OK, rv);
 
-    /* Receive GTP-U ICMP Packet */
-    recvbuf = test_gtpu_read(gtpu);
-    ABTS_PTR_NOTNULL(tc, recvbuf);
-    ogs_pkbuf_free(recvbuf);
+        recvbuf = testgnb_gtpu_read(gtpu);
+        ABTS_PTR_NOTNULL(tc, recvbuf);
+        ogs_pkbuf_free(recvbuf);
 #endif
+    }
 
 #if ENABLE_SMF_INITIATED_SESSION_RELEASE
     /* Receive PDUSessionResourceReleaseCommand +
@@ -360,9 +371,20 @@ static void test1_func(abts_case *tc, void *data)
 
 abts_suite *test_simple(abts_suite *suite)
 {
-    suite = ADD_SUITE(suite)
+    unsigned int i;
+    static struct {
+        const char *name;
+        uint8_t type;
+    } cases[] = {
+        { "simple-test", OGS_PDU_SESSION_TYPE_IPV4V6 },
+        { "simple-ipv4-test", OGS_PDU_SESSION_TYPE_IPV4 },
+        { "simple-ipv6-test", OGS_PDU_SESSION_TYPE_IPV6 },
+    };
 
-    abts_run_test(suite, test1_func, NULL);
+    for (i = 0; i < OGS_ARRAY_SIZE(cases); i++) {
+        suite = abts_add_suite(suite, cases[i].name);
+        abts_run_test(suite, test1_func, &cases[i].type);
+    }
 
     return suite;
 }

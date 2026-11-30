@@ -78,6 +78,20 @@ void testesm_handle_activate_default_eps_bearer_context_request(
 
     ogs_assert(sess->pti == message->esm.h.procedure_transaction_identity);
 
+    OGS_NAS_CLEAR_DATA(&sess->network_pco);
+    if (activate_default_eps_bearer_context_request->presencemask &
+            OGS_NAS_EPS_ACTIVATE_DEFAULT_EPS_BEARER_CONTEXT_REQUEST_EXTENDED_PROTOCOL_CONFIGURATION_OPTIONS_PRESENT) {
+        OGS_NAS_STORE_DATA(&sess->network_pco,
+                &activate_default_eps_bearer_context_request->extended_protocol_configuration_options);
+    } else if (activate_default_eps_bearer_context_request->presencemask &
+            OGS_NAS_EPS_ACTIVATE_DEFAULT_EPS_BEARER_CONTEXT_REQUEST_PROTOCOL_CONFIGURATION_OPTIONS_PRESENT) {
+        const ogs_nas_protocol_configuration_options_t *pco =
+                &activate_default_eps_bearer_context_request->protocol_configuration_options;
+        sess->network_pco.length = pco->length;
+        sess->network_pco.buffer = ogs_memdup(pco->buffer, pco->length);
+        ogs_assert(sess->network_pco.buffer);
+    }
+
     bearer = test_bearer_find_by_sess_ebi(
             sess, message->esm.h.eps_bearer_identity);
     if (!bearer)

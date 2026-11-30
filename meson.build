@@ -15,13 +15,14 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-project('open5gs', 'c', 'cpp',
+project('globex5gs', 'c', 'cpp',
     version : '2.8.0',
     license : 'AGPL-3.0-or-later',
     meson_version : '>= 0.43.0',
     default_options : [
         'warning_level=1',
         'c_std=gnu89',
+        'libdir=lib/globex5gs',
     ],
 )
 
@@ -47,9 +48,8 @@ python3_exe = join_paths(python3.full_path())
 else
 python3_exe = join_paths(python3.path())
 endif
-mkdir_p = 'import os; os.makedirs("@0@", exist_ok=True) if not os.environ.get("DESTDIR") else False;'
-symlink = 'import os; os.symlink("@0@", "@1@") if not os.environ.get("DESTDIR") and not os.path.islink("@1@") else False;'
-install_conf = 'import os; import shutil; shutil.copy("@0@", "@1@") if not os.environ.get("DESTDIR") and not os.path.isfile(os.path.join("@1@", os.path.split("@0@")[1])) else False;'
+mkdir_p = 'import os, sys; os.makedirs(sys.argv[1], exist_ok=True) if not os.environ.get("DESTDIR") else False'
+install_config = join_paths(meson.current_source_dir(), 'misc', 'install-config.py')
 cppcheck = find_program('cppcheck', required: false)
 clangtidy = find_program('run-clang-tidy', required: false) # requires clang-tools package
 if clangtidy.found() != true
@@ -57,7 +57,7 @@ if clangtidy.found() != true
 endif
 
 meson.add_install_script(python3_exe, '-c',
-        mkdir_p.format(join_paths(localstatedir, 'log', 'open5gs', 'tls')))
+        mkdir_p, join_paths(localstatedir, 'log', 'globex5gs', 'tls'))
 
 # Compiler flags
 if cc.get_id() == 'gcc' or cc.get_id() == 'clang'
@@ -120,6 +120,12 @@ endif
 add_project_arguments(
     cc.get_supported_arguments(possible_cc_flags),
     language : 'c')
+
+# The daemon RPATH must also resolve the indirect dependencies of bundled
+# libraries and freeDiameter modules from the fork's private library directory.
+if host_system == 'linux' and cc.has_link_argument('-Wl,--disable-new-dtags')
+    add_project_link_arguments('-Wl,--disable-new-dtags', language : ['c', 'cpp'])
+endif
 
 # Apple's linker reports duplicate transitive libraries used by several targets.
 # Suppress the diagnostic only when the linker supports the option.

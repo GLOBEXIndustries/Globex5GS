@@ -3,6 +3,8 @@ title: eNodeBs / gNodeBs tested on Open5GS
 head_inline: "<style> .blue { color: blue; } .bold { font-weight: bold; } </style>"
 ---
 
+> **Upstream Open5GS reference.** These instructions and observations describe the upstream stack. Use the [Globex5GS installation and migration guide]({{ '/globex5gs/INSTALLATION.md' | relative_url }}) for this fork's names, paths and defaults.
+
 This page lists Radio hardware that has been tested by members of the Open5GS community,
 
 If you have tested radio hardware from a vendor not listed with Open5GS, please add it to this page [by creating a PR on GitHub.](https://github.com/open5gs/open5gs)

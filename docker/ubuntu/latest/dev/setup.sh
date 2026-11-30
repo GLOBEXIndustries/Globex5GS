@@ -1,10 +1,13 @@
 #!/bin/sh
+set -eu
 
-if ! grep "ogstun" /proc/net/dev > /dev/null; then
-    ip tuntap add name ogstun mode tun
+if ! ip link show dev glbxtun >/dev/null 2>&1; then
+    if [ "$#" -gt 0 ]; then
+        ip tuntap add name glbxtun mode tun user "$1"
+    else
+        ip tuntap add name glbxtun mode tun
+    fi
 fi
-ip addr del 10.45.0.1/16 dev ogstun 2> /dev/null
-ip addr add 10.45.0.1/16 dev ogstun
-ip addr del 2001:db8:cafe::1/48 dev ogstun 2> /dev/null
-ip addr add 2001:db8:cafe::1/48 dev ogstun
-ip link set ogstun up
+ip address replace 10.30.100.1/22 dev glbxtun
+ip address replace 2001:db8:cafe::1/48 dev glbxtun
+ip link set glbxtun up

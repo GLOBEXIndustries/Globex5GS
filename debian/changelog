@@ -1,3 +1,11 @@
+globex5gs (2.8.0+globex5gs1) UNRELEASED; urgency=medium
+
+  * Introduce independent Globex5GS packages, private library paths and
+    product-specific services and configuration.
+  * Install the Globex5GS UE network defaults and kernel forwarding policy.
+
+ -- Globex Industries <262953789+GLOBEXIndustries@users.noreply.github.com>  Sat, 28 Nov 2026 00:00:00 +0000
+
 open5gs (2.8.0) unstable; urgency=medium
 
   * Upgrade to Release-19

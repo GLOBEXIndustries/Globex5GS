@@ -1045,12 +1045,12 @@ int upf_gtp_open(void)
 
     /* NOTE : tun device can be created via following command.
      *
-     * $ sudo ip tuntap add name ogstun mode tun
+     * $ sudo ip tuntap add name glbxtun mode tun
      *
      * Also, before running upf, assign the one IP from IP pool of UE
-     * to ogstun. The IP should not be assigned to UE
+     * to glbxtun. The IP should not be assigned to UE
      *
-     * $ sudo ifconfig ogstun 45.45.0.1/16 up
+     * $ sudo ifconfig glbxtun 10.30.100.1/22 up
      *
      */
 
@@ -1079,10 +1079,10 @@ int upf_gtp_open(void)
 
     /*
      * On Linux, it is possible to create a persistent tun/tap
-     * interface which will continue to exist even if open5gs quit,
+     * interface which will continue to exist even if Globex5GS exits,
      * although this is normally not required.
      * It can be useful to set up a tun/tap interface owned
-     * by a non-root user, so open5gs can be started without
+     * by a non-root user, so Globex5GS can be started without
      * needing any root privileges at all.
      */
 

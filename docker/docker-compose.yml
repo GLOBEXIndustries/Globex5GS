@@ -1,10 +1,16 @@
+name: globex5gs
+
 services:
   mongodb:
-    image: mongo
-    container_name: open5gs-mongodb
-    ports:
-      - "27017:27017"
+    image: mongo:8.0
     restart: unless-stopped
+    environment:
+      MONGO_INITDB_DATABASE: globex5gs
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "mongodb://mongodb:27017/admin?serverSelectionTimeoutMS=1000", "--eval", "quit(db.adminCommand({ping: 1}).ok === 1 ? 0 : 1)"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
     volumes:
       - mongodb:/data/db
       - ../docs/assets/webui/mongo-init.js:/docker-entrypoint-initdb.d/mongo-init.js:ro
@@ -13,108 +19,95 @@ services:
     build:
       context: ../
       dockerfile: docker/webui/Dockerfile
-    image: ${USER}/open5gs-webui
-    container_name: open5gs-webui
+    image: ${GLOBEX5GS_IMAGE_NAMESPACE:-globex5gs}/globex5gs-webui
     depends_on:
-      - mongodb
+      mongodb:
+        condition: service_healthy
     ports:
-      - "9999:9999"
+      - "127.0.0.1:${GLOBEX5GS_WEBUI_PORT:-19999}:9999"
     environment:
-      - DB_URI=mongodb://mongodb/open5gs
-      - WAIT_HOSTS=mongodb:27017
+      DB_URI: mongodb://mongodb/globex5gs
+      HOSTNAME: 0.0.0.0
 
   base:
     build:
-      context: ./${DIST-ubuntu}/${TAG-latest}/base
+      context: ./${DIST:-ubuntu}/${TAG:-latest}/base
       args:
-        dist: ${DIST-ubuntu}
-        tag: ${TAG-latest}
-    image: ${USER}/${DIST-ubuntu}-${TAG-latest}-open5gs-base
-    command: /bin/bash -c "echo 'base' services"
+        dist: ${DIST:-ubuntu}
+        tag: ${TAG:-latest}
+    image: ${GLOBEX5GS_IMAGE_NAMESPACE:-globex5gs}/${DIST:-ubuntu}-${TAG:-latest}-globex5gs-base
+    command: ["/bin/bash", "-c", "echo 'base' service"]
 
   build:
     build:
       context: ../
       dockerfile: docker/build/Dockerfile
       args:
-        dist: ${DIST-ubuntu}
-        tag: ${TAG-latest}
-        username: ${USER}
-    image: ${USER}/${DIST-ubuntu}-${TAG-latest}-open5gs-build
+        dist: ${DIST:-ubuntu}
+        tag: ${TAG:-latest}
+        username: ${GLOBEX5GS_IMAGE_NAMESPACE:-globex5gs}
+    image: ${GLOBEX5GS_IMAGE_NAMESPACE:-globex5gs}/${DIST:-ubuntu}-${TAG:-latest}-globex5gs-build
     depends_on:
       - base
-    command: /bin/bash -c "echo 'build' services"
+    command: ["/bin/bash", "-c", "echo 'build' service"]
 
   run:
-#    network_mode: "host"
-    image: ${USER}/${DIST-ubuntu}-${TAG-latest}-open5gs-build
+    image: ${GLOBEX5GS_IMAGE_NAMESPACE:-globex5gs}/${DIST:-ubuntu}-${TAG:-latest}-globex5gs-build
     depends_on:
-      - mongodb
-      - build
+      mongodb:
+        condition: service_healthy
     cap_add:
       - NET_ADMIN
     devices:
-      - "/dev/net/tun:/dev/net/tun"
+      - /dev/net/tun:/dev/net/tun
     sysctls:
-      - net.ipv6.conf.all.disable_ipv6=0
+      net.ipv4.ip_forward: "1"
+      net.ipv6.conf.all.forwarding: "1"
+    environment:
+      DB_URI: mongodb://mongodb/globex5gs
     volumes:
-      - config:/etc/open5gs
-    hostname: open5gs-run
-#    command: /bin/bash -c "/root/setup.sh; /usr/bin/open5gs-pcrfd -D; /usr/bin/open5gs-pgwd -D; /usr/bin/open5gs-sgwd -D; /usr/bin/open5gs-hssd -D; /usr/bin/open5gs-mmed"
+      - config:/etc/globex5gs
+    hostname: globex5gs-run
+    command: ["/bin/bash", "-c", "/root/setup.sh && exec /bin/bash -i"]
 
   test:
-    image: ${USER}/${DIST-ubuntu}-${TAG-latest}-open5gs-build
+    image: ${GLOBEX5GS_IMAGE_NAMESPACE:-globex5gs}/${DIST:-ubuntu}-${TAG:-latest}-globex5gs-build
     depends_on:
-      - mongodb
-      - build
+      mongodb:
+        condition: service_healthy
     environment:
-      - DB_URI=mongodb://mongodb/open5gs
-      - WAIT_HOSTS=mongodb:27017
+      DB_URI: mongodb://mongodb/globex5gs
     cap_add:
       - NET_ADMIN
     devices:
-      - "/dev/net/tun:/dev/net/tun"
-    sysctls:
-      - net.ipv6.conf.all.disable_ipv6=0
-    hostname: open5gs-test
-    command: /bin/bash -c "/root/setup.sh; cd /open5gs/build && /wait && meson test -v"
+      - /dev/net/tun:/dev/net/tun
+    hostname: globex5gs-test
+    command: ["/bin/bash", "-c", "/root/setup.sh && exec meson test -C /globex5gs/build -v"]
 
   dev:
     build:
-      context: ./${DIST-ubuntu}/${TAG-latest}/dev
+      context: ./${DIST:-ubuntu}/${TAG:-latest}/dev
       args:
-        dist: ${DIST-ubuntu}
-        tag: ${TAG-latest}
-        username: ${USER}
-    image: ${USER}/${DIST-ubuntu}-${TAG-latest}-open5gs-dev
+        dist: ${DIST:-ubuntu}
+        tag: ${TAG:-latest}
+        username: ${GLOBEX5GS_IMAGE_NAMESPACE:-globex5gs}
+    image: ${GLOBEX5GS_IMAGE_NAMESPACE:-globex5gs}/${DIST:-ubuntu}-${TAG:-latest}-globex5gs-dev
     depends_on:
-      - mongodb
-      - base
+      mongodb:
+        condition: service_healthy
     environment:
-      - DB_URI=mongodb://mongodb/open5gs
-      - DISPLAY=$DISPLAY
-    # - DISPLAY=host.docker.internal:0
+      DB_URI: mongodb://mongodb/globex5gs
     cap_add:
       - NET_ADMIN
     devices:
-      - "/dev/net/tun:/dev/net/tun"
-    sysctls:
-      - net.ipv6.conf.all.disable_ipv6=0
+      - /dev/net/tun:/dev/net/tun
     volumes:
-      - home:/home/${USER}
-      - ${HOME}:/mnt
-    # - /tmp/.X11-unix:/tmp/.X11-unix
-    # - /etc/localtime:/etc/localtime:ro
-    # - /usr/share/zoneinfo/Europe/Helsinki:/etc/localtime:ro
-    hostname: open5gs-dev
-    user: ${USER}
-    entrypoint: /bin/bash -c "/bin/bash -c \"$${@}\""
-    command: |
-        /bin/bash -c "
-            sudo chmod 666 /dev/net/tun
-            sudo /root/setup.sh
-            /bin/bash || exit 0
-        "
+      - home:/home/${GLOBEX5GS_IMAGE_NAMESPACE:-globex5gs}
+      - ..:/mnt
+    hostname: globex5gs-dev
+    user: ${GLOBEX5GS_IMAGE_NAMESPACE:-globex5gs}
+    command: ["/bin/bash", "-c", "sudo /root/setup.sh \"$$(id -u)\" && exec /bin/bash -i"]
+
 volumes:
   mongodb: {}
   home: {}

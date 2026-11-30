@@ -1,128 +1,25 @@
-Docker running example
-===========================================
-* Development
-  
-  `$ docker compose run dev`
+# Globex5GS containers
 
-* Run WebUI
-  
-  `$ docker-compose up webui`
+Run these commands from `docker/` with Docker Compose and a Linux engine that supports SCTP and `/dev/net/tun`.
 
-* Test
+    docker compose build base
+    docker compose build build dev webui
+    docker compose run --rm test
+    docker compose run --rm dev
+    docker compose run --rm run
+    docker compose up webui
 
-  `$ docker compose run test`
+The `run` service opens a shell after MongoDB is ready and `glbxtun` is configured. Start the desired Globex5GS daemons from the shell using their `globex5gs-*d` commands. The image installs executables under `/usr/local/bin` and configurations under `/etc/globex5gs`. The development shell mounts the repository at `/mnt`. Set `DIST` and `TAG` for another base image with an existing build context, such as `DIST=debian TAG=bookworm`.
 
-* Test(ubuntu:focal)
+The Compose project uses its own `globex5gs` MongoDB database and volume. MongoDB stays on the Compose network. WebUI is available at `http://127.0.0.1:19999`. Set `GLOBEX5GS_WEBUI_PORT` to choose another host port. The images use the `globex5gs` namespace by default. Set `GLOBEX5GS_IMAGE_NAMESPACE` to a different lowercase namespace that is also a valid Linux account name if needed.
 
-  `$ TAG=focal docker compose run test`
+The runtime container sets IPv4 and IPv6 forwarding in its own network namespace. It uses `glbxtun` with `10.30.100.1/22` and `2001:db8:cafe::1/48`. UE DNS defaults to `10.20.100.6` and `10.20.100.7` through the SMF configuration. The operator manages routing between the container and other networks. The image build uses a staged install and leaves host kernel settings untouched.
 
-* Development(fedora:latest)
+## Build a Debian package image
 
-  `$ DIST=fedora docker compose run dev`
+Build the Globex5GS binary packages on the same Ubuntu release and architecture used by the image. Copy the `.deb` artifacts into a dedicated build context outside the source checkout, then run this command from the repository root.
 
-* All Test with All Environment
-  
-  `$ ./check.sh`
+    docker build -f docker/package/Dockerfile --build-arg tag=22.04 \
+      -t globex5gs/globex5gs-package:jammy /path/to/globex5gs-debs
 
-* Runtime
-
-  `$ docker compose run run`
-
-For OpenSUSE Build Service Release
-===========================================
-
-* Build Package
-  
-  ```
-  $ ./build-aux/git-version-gen . > .tarball-version
-  $ dpkg-source -b .
-  $ rm -f .tarball-version
-  ```
-
-* Get Release Key
-  
-  ```
-  $ wget http://download.opensuse.org/repositories/home:/acetcom:/open5gs:/latest/xUbuntu_18.04/Release.key
-  $ sudo apt-key add Release.key
-  ```
-
-* Setup Repository
-  ```
-  $ sudo sh -c "echo 'deb https://download.opensuse.org/repositories/home:/acetcom:/open5gs:/latest/xUbuntu_18.04/ ./' > /etc/apt/sources.list.d/open5gs-latest.list"
-  $ sudo apt-get update
-  ```
-  
-For Launchpad Release
-===========================================
-
-* Run Docker
-  
-  ```
-  $ docker-compose run dev
-  ```
-
-* Setup Debian Environment
-
-```
-export DEBFULLNAME='Sukchan Lee'
-export DEBEMAIL='acetcom@gmail.com'
-```
-
-* Transfer GPG key
-
-```
-  $ gpg --export-secret-keys --armor --output private.asc
-  $ gpg --import private.asc
-  $ gpg --export > public.asc
-  $ gpg --import public.asc
-  ```
-
-* Version Change
-  
-  ```
-  $ cat ./meson.build
-  $ cat ./webui/package.json
-  $ cat ./webui/package-lock.json
-  $ cat ./docs/assets/webui/install
-  ```
-
-* New NF
-  ```
-  $ cat debian/control
-  $ cat configs/systemd/open5gs-scpd.service.in
-  $ cat configs/logrotate/open5gs.in
-  $ cat configs/newsyslog/open5gs.conf.in
-  ```
-
-* Upload OpenBuildService
-  
-  ```
-  $ dch -i
-  $ meson subprojects download freeDiameter prometheus-client-c
-  $ debuild -S -uc -us -d
-  $ osc co home:acetcom:open5gs latest
-  $ cd home\:acetcom\:open5gs/latest/
-  $ cp ~/git/open5gs_1.0.0.* .
-  $ osc ci -m "Update it"
-  ```
-
-* Upload LaunchPad
-  
-  ```
-  $ dch -i
-  $ meson subprojects download freeDiameter prometheus-client-c
-  $ debuild -S -d
-  $ dput ppa:open5gs/latest *.source.changes
-  ```
-
-* Tagging
-  
-  ```
-  $ git tag v1.x.x -a
-  ```
-
-* Build package
-  
-  ```
-  $ dpkg-buildpackage -d
-  ```
+The image installs local `.deb` files and their distribution dependencies. See the project [installation guide](../docs/globex5gs/DEVELOPMENT.md) for source builds and lab isolation.

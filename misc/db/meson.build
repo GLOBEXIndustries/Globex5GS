@@ -16,12 +16,14 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 misc_db = '''
-    open5gs-dbctl
+    globex5gs-dbctl
 '''.split()
 
 foreach file : misc_db
     configure_file(
             input : file,
             output : file,
-            configuration : conf_data)
+            configuration : conf_data,
+            install_dir : bindir,
+            install_mode : 'rwxr-xr-x')
 endforeach

@@ -1,16 +1,16 @@
-FROM node:19
+FROM node:22-bookworm-slim
 
-LABEL org.opencontainers.image.authors="Sukchan Lee <acetcom@gmail.com>"
+LABEL org.opencontainers.image.authors="Sukchan Lee <acetcom@gmail.com>" \
+      org.opencontainers.image.vendor="Globex Industries" \
+      org.opencontainers.image.title="Globex5GS" \
+      org.opencontainers.image.source="https://github.com/GLOBEXIndustries/Globex5GS"
 
-COPY webui /usr/src/open5gs/webui
+COPY webui /usr/src/globex5gs/webui
 
-WORKDIR /usr/src/open5gs/webui
+WORKDIR /usr/src/globex5gs/webui
 RUN npm clean-install && \
     npm run build
 
-ADD https://github.com/ufoscout/docker-compose-wait/releases/download/2.9.0/wait /wait
-RUN chmod +x /wait
-
-CMD /wait && npm run start
+CMD ["npm", "run", "start"]
 
 EXPOSE 9999

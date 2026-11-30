@@ -33,7 +33,7 @@ extern "C" {
 #define TEST_AMF_IPV4           TEST_MME_IPV4
 #define TEST_GNB_IPV4           TEST_ENB_IPV4
 
-#define TEST_PING_IPV4          "10.45.0.1"
+#define TEST_PING_IPV4          "10.30.100.1"
 #define TEST_PING_IPV6          "2001:db8:cafe::1"
 
 #define TEST_MSISDN             "491725670014"
@@ -438,6 +438,7 @@ typedef struct test_sess_s {
     OpenAPI_rat_type_e sbi_rat_type;
 
     ogs_ip_t ue_ip;
+    ogs_nas_extended_protocol_configuration_options_t network_pco;
 
     ogs_ip_t upf_n3_ip;             /* UPF-N3 IPv4/IPv6 */
     uint32_t upf_n3_teid;           /* UPF-N3 TEID */
@@ -519,6 +520,8 @@ test_sess_t *test_sess_add_by_apn(
         test_ue_t *test_ue, char *apn, uint8_t rat_type);
 void test_sess_remove(test_sess_t *sess);
 void test_sess_remove_all(test_ue_t *test_ue);
+void test_sess_check_default_network(abts_case *tc, const test_sess_t *sess,
+        bool use_ipcp);
 
 test_sess_t *test_sess_find_by_apn(
         test_ue_t *test_ue, char *apn, uint8_t rat_type);

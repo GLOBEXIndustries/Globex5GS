@@ -26,12 +26,12 @@
 
 static void show_version(void)
 {
-    printf("Open5GS %s\n\n", OPEN5GS_VERSION);
+    printf("Globex5GS %s\n\n", OPEN5GS_VERSION);
 }
 
 static void show_help(const char *name)
 {
-    printf("Usage: %s [options]\n"
+    printf("Globex5GS\nUsage: %s [options]\n"
         "Options:\n"
        "   -c filename    : set configuration file\n"
        "   -l filename    : set logging file\n"
@@ -212,7 +212,7 @@ int main(int argc, const char *const argv[])
         if (rv == OGS_RETRY)
             return EXIT_SUCCESS;
 
-        ogs_fatal("Open5GS initialization failed. Aborted");
+        ogs_fatal("Globex5GS initialization failed. Aborted");
         return OGS_ERROR;
     }
 
@@ -221,14 +221,14 @@ int main(int argc, const char *const argv[])
         if (rv == OGS_RETRY)
             return EXIT_SUCCESS;
 
-        ogs_fatal("Open5GS initialization failed. Aborted");
+        ogs_fatal("Globex5GS initialization failed. Aborted");
         return OGS_ERROR;
     }
 
     atexit(terminate);
     ogs_signal_thread(check_signal);
 
-    ogs_info("Open5GS daemon terminating...");
+    ogs_info("Globex5GS daemon terminating...");
 
     return OGS_OK;
 }

@@ -2,11 +2,11 @@
 
 for arg in "$@"; do
   if [ "$arg" = "-h" ]; then
-    echo "Usage: ./build/dput-upload.sh [PROJECT]"
+    echo "Usage: ./misc/dput-upload.sh DPUT_TARGET"
     echo ""
-    echo "  PROJECT: snapshot(=Default), release"
+    echo "  Provide an authorized Globex5GS package destination."
     echo ""
-    echo "  This script is used to upload a source package to OBS(OpenSUSE Build Service)."
+    echo "  This script uploads a source package using dput."
     echo ""
     echo "  This script must be called from the base directory of the repository, and"
     echo "  requires utilites from these packages: git-buildpackage dput git"
@@ -39,7 +39,7 @@ PACKAGE=$(dpkg-parsechangelog | sed -n 's/^Source: //p')
 DT="$(date +%Y%m%d)+git$(git rev-parse --short HEAD)"
 TOP=$(pwd)
 
-PROJECT=ppa:open5gs/${1-snapshot}
+PROJECT=${1:?Provide the authorized Globex5GS dput target}
 
 DEB_SRC=$TOP/build/deb-src
 DEB_DIR=$DEB_SRC/$PACKAGE
@@ -49,14 +49,14 @@ build_package() {
     mkdir -p $DEB_DIR
   fi
 
-  ./build/git-version-gen . > .tarball-version 2>/dev/null
+  git describe --tags --always > .tarball-version
   gbp buildpackage -S -d \
     --git-ignore-branch --git-ignore-new "--git-export-dir=$DEB_DIR" \
     --git-postexport='cp $GBP_GIT_DIR/../.tarball-version $GBP_TMP_DIR/'
   rm -f .tarball-version
 
   cd $DEB_DIR
-  dput $PROJECT *_source.changes
+  dput "$PROJECT" *_source.changes
 
   rm "$DEB_DIR/"*
   rmdir "$DEB_DIR/"

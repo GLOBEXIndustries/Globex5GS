@@ -1,0 +1,4 @@
+usr/bin/globex5gs-upfd
+configs/globex5gs/upf.yaml etc/globex5gs
+configs/systemd/99-globex5gs.net* usr/lib/systemd/network
+configs/systemd/globex5gs-upfd.service lib/systemd/system

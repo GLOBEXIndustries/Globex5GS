@@ -2,9 +2,9 @@
 
 for arg in "$@"; do
   if [ "$arg" = "-h" ]; then
-    echo "Usage: ./build/osc-upload.sh [PROJECT]"
+    echo "Usage: ./misc/osc-upload.sh OBS_PROJECT"
     echo ""
-    echo "  PROJECT: snapshot(=Default), release"
+    echo "  Provide an authorized Globex5GS OBS project."
     echo ""
     echo "  This script is used to upload a source package to OBS(OpenSUSE Build Service)."
     echo ""
@@ -40,7 +40,7 @@ DT="$(date +%Y%m%d)+git$(git rev-parse --short HEAD)"
 TOP=$(pwd)
 
 OGS_REPO=$TOP/build/obs-repo
-PROJECT=home:acetcom:open5gs:${1-snapshot}
+PROJECT=${1:?Provide the authorized Globex5GS OBS project}
 OBS_DIR=$OGS_REPO/$PROJECT/$PACKAGE
 
 prepare() {
@@ -48,7 +48,7 @@ prepare() {
     (cd $OBS_DIR && osc up)
   else
     mkdir -p $OGS_REPO
-    (cd $OGS_REPO && osc co $PROJECT $PACKAGE)
+    (cd $OGS_REPO && osc co "$PROJECT" "$PACKAGE")
   fi
 }
 
@@ -60,7 +60,7 @@ build_package() {
     mkdir -p $DEB_DIR
   fi
 
-  ./build/git-version-gen . > .tarball-version 2>/dev/null
+  git describe --tags --always > .tarball-version
   gbp buildpackage -S --no-sign -d \
     --git-ignore-branch --git-ignore-new "--git-export-dir=$DEB_DIR" \
     --git-postexport='cp $GBP_GIT_DIR/../.tarball-version $GBP_TMP_DIR/'

@@ -2,6 +2,8 @@
 title: Metrics with Prometheus
 ---
 
+> **Upstream Open5GS reference.** These instructions and observations describe the upstream stack. Use the [Globex5GS installation and migration guide]({{ '/globex5gs/INSTALLATION.md' | relative_url }}) for this fork's names, paths and defaults.
+
 #### 0. Introduction
 
 This tutorial explains how to export open5gs metrics to Prometheus, which can in

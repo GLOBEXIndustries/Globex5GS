@@ -28,6 +28,12 @@ void testgsm_handle_pdu_session_establishment_accept(test_sess_t *sess,
     ogs_assert(sess);
     ogs_assert(pdu_session_establishment_accept);
 
+    OGS_NAS_CLEAR_DATA(&sess->network_pco);
+    if (pdu_session_establishment_accept->presencemask &
+            OGS_NAS_5GS_PDU_SESSION_ESTABLISHMENT_ACCEPT_EXTENDED_PROTOCOL_CONFIGURATION_OPTIONS_PRESENT)
+        OGS_NAS_STORE_DATA(&sess->network_pco,
+                &pdu_session_establishment_accept->extended_protocol_configuration_options);
+
     pdu_address = &pdu_session_establishment_accept->pdu_address;
 
     if (pdu_session_establishment_accept->presencemask &

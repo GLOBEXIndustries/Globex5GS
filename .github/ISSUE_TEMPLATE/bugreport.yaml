@@ -9,16 +9,17 @@ body:
       value: > 
         **Please note**
         
-        This form should only be used if _you can reporoduce_ the bug the in the *current* release of
-        Open5GS Stack. For installation, configuration or other help with Open5GS please
-        use our [discussion forum](https://github.com/open5gs/open5gs/discussions).
+        Report reproducible issues in the current Globex5GS revision. See the
+        [installation guide](https://github.com/GLOBEXIndustries/Globex5GS/blob/main/docs/globex5gs/INSTALLATION.md)
+        for fork setup and the [upstream discussion forum](https://github.com/open5gs/open5gs/discussions)
+        for upstream Open5GS questions.
         
         **This form is not for support requests.**
   - type: input
     attributes:
-      label: Open5GS Release, Revision, or Tag
+      label: Globex5GS release, revision, or tag
       description: Please check if your issue has been resolved in the latest release.
-      placeholder: v2.7.1
+      placeholder: Git commit or Globex5GS version
     validations:
       required: true
   - type: textarea
@@ -26,7 +27,7 @@ body:
       label: Steps to reproduce
       description: >
         Please describe in detail the steps needed to reproduce this bug. These steps
-        should reproduce the issue on the most current release of Open5GS. Be sure to
+        should reproduce the issue on the most current Globex5GS revision. Be sure to
         include configuration and platform details.
         Please include logs from the relevant daemons as well as any relevant packet captures.
     validations:

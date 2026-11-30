@@ -15,9 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-freediameter_sysconfdir = join_paths(sysconfdir, 'freeDiameter')
-meson.add_install_script(python3_exe, '-c',
-        mkdir_p.format(freediameter_sysconfdir))
+freediameter_sysconfdir = join_paths(open5gs_sysconfdir, 'freeDiameter')
 
 freediameter_conf = '''
     mme.conf
@@ -32,6 +30,6 @@ foreach file : freediameter_conf
             input : file + '.in',
             output : file,
             configuration : conf_data)
-    meson.add_install_script(python3_exe, '-c',
-            install_conf.format(gen, freediameter_sysconfdir))
+    meson.add_install_script(python3_exe, install_config,
+            '@0@'.format(gen), freediameter_sysconfdir)
 endforeach

@@ -52,9 +52,10 @@ foreach file : example_conf
             configuration : conf_data)
 endforeach
 
-subdir('open5gs')
+subdir('globex5gs')
 subdir('freeDiameter')
 subdir('systemd')
+subdir('sysctl')
 subdir('logrotate')
 subdir('newsyslog')
 subdir('examples')

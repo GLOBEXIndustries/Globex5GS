@@ -1,0 +1,3 @@
+usr/bin/globex5gs-sgwcd
+configs/globex5gs/sgwc.yaml etc/globex5gs
+configs/systemd/globex5gs-sgwcd.service lib/systemd/system

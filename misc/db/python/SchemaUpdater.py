@@ -4,6 +4,7 @@
 #Written by @nickvsnetworking 30/03/2021
 
 import copy
+import os
 import pymongo
 
 
@@ -103,7 +104,7 @@ def _create_session_from_pdn(pdn):
 
 
 if __name__ == "__main__":
-    myclient = pymongo.MongoClient("mongodb://localhost:27017/")
-    mydb = myclient["open5gs"]
+    myclient = pymongo.MongoClient(os.environ.get("DB_URI", "mongodb://localhost:27017/globex5gs"))
+    mydb = myclient.get_default_database()
 
     migrate_all_subscribers(mycol=mydb["subscribers"])

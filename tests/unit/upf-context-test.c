@@ -54,7 +54,7 @@ static void test_ue_ip_takeover(abts_case *tc, void *data)
     ogs_pfcp_node_t node;
     upf_sess_t *a = NULL, *b = NULL;
     ogs_pfcp_pdr_t *pdr_a = NULL, *pdr_b = NULL;
-    uint32_t x = htobe32(0x0a2d0010), y = htobe32(0x0a2d0020);
+    uint32_t x = htobe32(0x0a1e6410), y = htobe32(0x0a1e6420);
 
     memset(&node, 0, sizeof(node));
     a = ogs_calloc(1, sizeof(*a));
@@ -93,6 +93,38 @@ static void test_ue_ip_takeover(abts_case *tc, void *data)
     ogs_free(b);
 }
 
+static void test_default_ipv4_pool(abts_case *tc, void *data)
+{
+    enum { DYNAMIC_ADDRESSES = 1021 };
+    ogs_pfcp_ue_ip_t *allocated[DYNAMIC_ADDRESSES];
+    ogs_pfcp_ue_ip_t *extra = NULL;
+    uint8_t dynamic[OGS_IPV4_LEN] = {0};
+    uint8_t cause = OGS_PFCP_CAUSE_REQUEST_ACCEPTED;
+    uint32_t first = 0;
+    int count = 0;
+
+    ogs_assert(inet_pton(AF_INET, "10.30.100.2", &first) == 1);
+
+    for (count = 0; count < DYNAMIC_ADDRESSES; count++) {
+        allocated[count] = ogs_pfcp_ue_ip_alloc(&cause, AF_INET, NULL, dynamic);
+        ABTS_PTR_NOTNULL(tc, allocated[count]);
+        if (!allocated[count])
+            break;
+
+        ABTS_TRUE(tc, allocated[count]->addr[0] ==
+                htobe32(be32toh(first) + count));
+    }
+
+    extra = ogs_pfcp_ue_ip_alloc(&cause, AF_INET, NULL, dynamic);
+    ABTS_PTR_EQUAL(tc, NULL, extra);
+    ABTS_INT_EQUAL(tc, OGS_PFCP_CAUSE_NO_RESOURCES_AVAILABLE, cause);
+    if (extra)
+        ogs_pfcp_ue_ip_free(extra);
+
+    while (count > 0)
+        ogs_pfcp_ue_ip_free(allocated[--count]);
+}
+
 abts_suite *test_upf_context(abts_suite *suite)
 {
     ogs_log_level_e pfcp_level = ogs_log_get_domain_level(__ogs_pfcp_domain);
@@ -100,18 +132,19 @@ abts_suite *test_upf_context(abts_suite *suite)
 
     ogs_app_context_init();
     ogs_app()->pool.nf = 8;
-    ogs_app()->pool.sess = 8;
+    ogs_app()->pool.sess = 1024;
     ogs_app()->timer_mgr = ogs_timer_mgr_create(16);
     ogs_pfcp_context_init();
     ogs_log_set_domain_level(__ogs_pfcp_domain, pfcp_level);
     upf_context_init();
     ogs_log_set_domain_level(__upf_log_domain, upf_level);
     ogs_assert(ogs_pfcp_subnet_add(
-                "10.45.0.0", "16", "10.45.0.1", NULL, "ogstun"));
+                "10.30.100.0", "22", "10.30.100.1", NULL, "glbxtun"));
     ogs_assert(OGS_OK == ogs_pfcp_ue_pool_generate());
 
     suite = ADD_SUITE(suite)
 
+    abts_run_test(suite, test_default_ipv4_pool, NULL);
     abts_run_test(suite, test_ue_ip_takeover, NULL);
 
     upf_context_final();

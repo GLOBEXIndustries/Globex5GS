@@ -2,7 +2,10 @@ ARG dist=ubuntu
 ARG tag=latest
 FROM ${dist}:${tag}
 
-LABEL org.opencontainers.image.authors="Sukchan Lee <acetcom@gmail.com>"
+LABEL org.opencontainers.image.authors="Sukchan Lee <acetcom@gmail.com>" \
+      org.opencontainers.image.vendor="Globex Industries" \
+      org.opencontainers.image.title="Globex5GS" \
+      org.opencontainers.image.source="https://github.com/GLOBEXIndustries/Globex5GS"
 
 RUN apt-get update && \
     apt-get upgrade -y && \

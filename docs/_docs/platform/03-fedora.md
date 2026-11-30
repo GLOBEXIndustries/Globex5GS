@@ -3,6 +3,8 @@ title: Fedora
 head_inline: "<style> .blue { color: blue; } </style>"
 ---
 
+> **Upstream Open5GS reference.** These instructions and observations describe the upstream stack. Use the [Globex5GS installation and migration guide]({{ '/globex5gs/INSTALLATION.md' | relative_url }}) for this fork's names, paths and defaults.
+
 This guide is based on **Fedora 33** Distribution.
 {: .blue}
 

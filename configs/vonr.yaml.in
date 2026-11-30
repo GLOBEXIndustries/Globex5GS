@@ -1,4 +1,4 @@
-db_uri: mongodb://localhost/open5gs
+db_uri: mongodb://localhost/globex5gs
 
 logger:
 
@@ -73,7 +73,7 @@ mme:
     integrity_order : [ EIA2, EIA1, EIA0 ]
     ciphering_order : [ EEA0, EEA1, EEA2 ]
   network_name:
-    full: Open5GS
+    full: Globex5GS
   time:
     t3412:
       value: 540
@@ -110,14 +110,12 @@ smf:
     server:
       - address: 127.0.0.4
   session:
-    - subnet: 10.45.0.0/16
-      gateway: 10.45.0.1
+    - subnet: 10.30.100.0/22
+      gateway: 10.30.100.1
     - subnet: 2001:db8:cafe::/48
   dns:
-    - 8.8.8.8
-    - 8.8.4.4
-    - 2001:4860:4860::8888
-    - 2001:4860:4860::8844
+    - 10.20.100.6
+    - 10.20.100.7
   p-cscf:
     - 127.0.0.1
     - ::1
@@ -172,8 +170,8 @@ amf:
     integrity_order : [ NIA2, NIA1, NIA0 ]
     ciphering_order : [ NEA0, NEA1, NEA2 ]
   network_name:
-    full: Open5GS
-  amf_name: open5gs-amf0
+    full: Globex5GS
+  amf_name: globex5gs-amf0
   time:
     t3512:
       value: 540     # 9 mintues * 60 = 540 seconds
@@ -194,8 +192,8 @@ upf:
     server:
       - address: 127.0.0.7
   session:
-    - subnet: 10.45.0.0/16
-      gateway: 10.45.0.1
+    - subnet: 10.30.100.0/22
+      gateway: 10.30.100.1
     - subnet: 2001:db8:cafe::/48
   metrics:
     server:
