@@ -55,6 +55,18 @@ static void test_ue_ip_takeover(abts_case *tc, void *data)
     upf_sess_t *a = NULL, *b = NULL;
     ogs_pfcp_pdr_t *pdr_a = NULL, *pdr_b = NULL;
     uint32_t x = htobe32(0x0a1e6410), y = htobe32(0x0a1e6420);
+    upf_multicast_domain_t domain = {.dnn = "internet"};
+    ogs_pfcp_far_t multicast_far = {
+        .dnn = "internet",
+        .apply_action = OGS_PFCP_APPLY_ACTION_FORW,
+    };
+    ogs_pfcp_pdr_t multicast_pdr = {
+        .dnn = "internet",
+        .src_if = OGS_PFCP_INTERFACE_ACCESS,
+        .src_if_type_presence = true,
+        .src_if_type = OGS_PFCP_3GPP_INTERFACE_TYPE_N3_3GPP_ACCESS,
+        .far = &multicast_far,
+    };
 
     memset(&node, 0, sizeof(node));
     a = ogs_calloc(1, sizeof(*a));
@@ -63,12 +75,25 @@ static void test_ue_ip_takeover(abts_case *tc, void *data)
     ogs_pfcp_pool_init(&a->pfcp);
     ogs_pfcp_pool_init(&b->pfcp);
     a->pfcp_node = b->pfcp_node = &node;
+    a->apn_dnn = b->apn_dnn = "internet";
     pdr_a = ogs_pfcp_pdr_add(&a->pfcp);
     pdr_b = ogs_pfcp_pdr_add(&b->pfcp);
 
     set_ue_ipv4(tc, a, pdr_a, x);
     set_ue_ipv4(tc, b, pdr_b, x);
     ABTS_PTR_EQUAL(tc, b, upf_sess_find_by_ipv4(x));
+    domain.dev = b->ipv4->subnet->dev;
+    ABTS_TRUE(tc, upf_multicast_owns_address(&domain, b, AF_INET));
+    ABTS_TRUE(tc, !upf_multicast_owns_address(&domain, a, AF_INET));
+    ABTS_TRUE(tc, !upf_multicast_owns_address(&domain, b, AF_INET6));
+    b->apn_dnn = "ims";
+    ABTS_TRUE(tc, !upf_multicast_owns_address(&domain, b, AF_INET));
+    b->apn_dnn = "internet";
+    ABTS_TRUE(tc,
+            upf_multicast_uplink_allowed(&domain, b, &multicast_pdr, AF_INET));
+    multicast_far.dnn = "ims";
+    ABTS_TRUE(tc,
+            !upf_multicast_uplink_allowed(&domain, b, &multicast_pdr, AF_INET));
 
     /* The index holds the address itself: its contents and length. */
     ABTS_INT_EQUAL(tc, 1, count_key(upf_self()->ipv4_hash, &x, OGS_IPV4_LEN));

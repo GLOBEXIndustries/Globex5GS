@@ -27,6 +27,7 @@ Before future distribution, review AGPL §§4–6 for license and notice preserv
 | [INSTALLATION.md](INSTALLATION.md) | Globex5GS defaults, package and source installs, and migration |
 | [FORWARDING.md](FORWARDING.md) | Native forwarding installation, administrator overrides and isolation |
 | [NETWORK-DEFAULTS.md](NETWORK-DEFAULTS.md) | UE address allocation and DNS behavior |
+| [MULTICAST.md](MULTICAST.md) | Routed trusted LAN access, multicast, discovery and lab evidence |
 | [PHASE-0.5.md](PHASE-0.5.md) | Rebranding, installation and regression evidence |
 | [BASELINE.md](BASELINE.md) | Build and automated test evidence |
 | [TESTING.md](TESTING.md) | Network lab and simulator assessment |

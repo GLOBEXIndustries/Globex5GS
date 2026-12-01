@@ -76,6 +76,31 @@ upf_metrics_spec_def_t upf_metrics_spec_def_global[_UPF_METR_GLOB_MAX] = {
     .name = "fivegs_upffunction_sm_n4sessionreportsucc",
     .description = "Number of successful N4 session reports",
 },
+[UPF_METR_GLOB_CTR_MULTICAST_INGRESS] = {
+    .type = OGS_METRICS_METRIC_TYPE_COUNTER,
+    .name = "globex5gs_upf_multicast_ingress_total",
+    .description = "Accepted IP multicast packets on trusted UPF tunnels",
+},
+[UPF_METR_GLOB_CTR_MULTICAST_REPLICAS] = {
+    .type = OGS_METRICS_METRIC_TYPE_COUNTER,
+    .name = "globex5gs_upf_multicast_replicas_total",
+    .description = "Multicast copies handed to PFCP access delivery",
+},
+[UPF_METR_GLOB_CTR_MULTICAST_BUFFERED] = {
+    .type = OGS_METRICS_METRIC_TYPE_COUNTER,
+    .name = "globex5gs_upf_multicast_buffered_total",
+    .description = "Multicast copies buffered under downlink FAR policy",
+},
+[UPF_METR_GLOB_CTR_MULTICAST_DROPS] = {
+    .type = OGS_METRICS_METRIC_TYPE_COUNTER,
+    .name = "globex5gs_upf_multicast_drops_total",
+    .description = "Multicast ingress or recipient copies denied by policy",
+},
+[UPF_METR_GLOB_CTR_MULTICAST_ERRORS] = {
+    .type = OGS_METRICS_METRIC_TYPE_COUNTER,
+    .name = "globex5gs_upf_multicast_errors_total",
+    .description = "Multicast copy allocation, TUN write or PFCP report errors",
+},
 /* Global Gauges: */
 [UPF_METR_GLOB_GAUGE_UPF_SESSIONNBR] = {
     .type = OGS_METRICS_METRIC_TYPE_GAUGE,

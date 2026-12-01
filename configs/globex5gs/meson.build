@@ -48,5 +48,11 @@ foreach file : open5gs_conf
             '@0@'.format(gen), open5gs_sysconfdir)
 endforeach
 
+if host_system == 'linux'
+    meson.add_install_script(python3_exe, install_config,
+            join_paths(meson.current_source_dir(), 'trusted-lan.yaml'),
+            open5gs_sysconfdir)
+endif
+
 subdir('tls')
 subdir('hnet')

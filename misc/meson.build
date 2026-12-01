@@ -23,3 +23,12 @@ conf_data.set('libdir', libdir)
 conf_data.set('localstatedir', localstatedir)
 
 subdir('db')
+
+if host_system == 'linux'
+    install_data(
+        'trusted-lan/relay.py',
+        'trusted-lan/policy.py',
+        'trusted-lan/firewall.py',
+        'trusted-lan/discovery.py',
+        install_dir : join_paths(libdir, 'trusted-lan'))
+endif

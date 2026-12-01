@@ -8,6 +8,10 @@ Establish the Windows development worktree and Linux baseline checkout. Build an
 
 Establish Globex5GS names and private installation paths. Set the default IP pool and UE DNS. Install persistent Linux IPv4 and IPv6 forwarding and verify supported installation paths and existing IP sessions in isolation. Review before publishing changes.
 
+## Phase 0.6 · Trusted LAN access for IP sessions
+
+Validate routed enterprise connectivity, per-session multicast flooding and scoped discovery with the existing IP PDU types in an isolated Linux test network. Scope each profile to explicitly selected interfaces, prefixes and DNNs. [Trusted LAN and multicast guide](MULTICAST.md)
+
 ## Phase 1 · Standards research and design
 
 1. Select applicable 3GPP release versions and trace the requirements for Ethernet PDU session negotiation, PFCP rules, GTP-U framing, Ethernet data-network behavior and lifecycle. Use [ETHERNET-PDU.md](ETHERNET-PDU.md) as the starting source index.

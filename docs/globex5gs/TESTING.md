@@ -14,6 +14,8 @@ The inherited [EPC simple attach case](../../tests/attach/simple-test.c) request
 
 ## Experimental networking
 
+Phase 0.6 provides additional isolated Linux fixtures for active trusted LAN policy, scoped discovery and a three-session 5G multicast test with N3/N6 captures and an optional benchmark. Run these separately from the stock suite. [Commands](MULTICAST.md#reproduce-validation) · [Observed results](PHASE-0.6.md)
+
 The Phase 0 workstation ran Ubuntu 22.04.5 LTS in WSL2 with Linux `6.18.33.2-microsoft-standard-WSL2`. The smoke test used a private mount and network namespace. Within it, two endpoint namespaces represented a UE and a data-network server. VLAN 107 spanned two veth pairs and an isolated software bridge. The lab only used its own virtual interfaces and documentation address ranges.
 
 | Capability | Phase 0 result |

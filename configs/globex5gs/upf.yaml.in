@@ -23,6 +23,20 @@ upf:
       gateway: 10.30.100.1
     - subnet: 2001:db8:cafe::/48
       gateway: 2001:db8:cafe::1
+#  multicast:
+#    - dev: glbxtun
+#      dnn: internet
+#      ipv4: true
+#      ipv6: true
+#      mdns: true
+#      discovery:
+#        - group: "ff02::c"
+#          udp_port: 1900
+#        - group: "ff02::c"
+#          udp_port: 3702
+# Omitting multicast disables it. Use one trusted DNN per TUN and explicit
+# family switches. Linux-side LAN routing or scoped proxying is configured
+# separately. See the Globex5GS multicast guide before enabling a domain.
   metrics:
     server:
       - address: 127.0.0.7

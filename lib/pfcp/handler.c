@@ -605,6 +605,7 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_create_pdr(ogs_pfcp_sess_t *sess,
     }
 
     ogs_pfcp_rule_remove_all(pdr);
+    pdr->sdf_filter_incomplete = false;
 
     for (i = 0; i < ogs_min(OGS_ARRAY_SIZE(message->pdi.sdf_filter),
                 OGS_MAX_NUM_OF_FLOW_IN_PDR); i++) {
@@ -618,9 +619,14 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_create_pdr(ogs_pfcp_sess_t *sess,
         len = ogs_pfcp_parse_sdf_filter(
                 &sdf_filter, &message->pdi.sdf_filter[i]);
         if (message->pdi.sdf_filter[i].len != len) {
+            pdr->sdf_filter_incomplete = true;
             ogs_error("Invalid SDF Filter");
             break;
         }
+
+        /* The runtime IP rule matcher does not apply these qualifiers. */
+        if (sdf_filter.ttc || sdf_filter.spi || sdf_filter.fl)
+            pdr->sdf_filter_incomplete = true;
 
         /* Check Previous SDF Filter ID */
         if (sdf_filter.bid) {
@@ -629,6 +635,7 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_create_pdr(ogs_pfcp_sess_t *sess,
         }
 
         if (!oppsite_direction_rule && !sdf_filter.fd) {
+            pdr->sdf_filter_incomplete = true;
             ogs_error("Not Supported SDF Filter [Flags:0x%x, Len:%d]",
                     sdf_filter.flags, message->pdi.sdf_filter[i].len);
             ogs_log_hexdump(OGS_LOG_ERROR,
@@ -668,6 +675,7 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_create_pdr(ogs_pfcp_sess_t *sess,
             rv = ogs_ipfw_compile_rule(&rule->ipfw, flow_description);
 
             if (rv != OGS_OK) {
+                pdr->sdf_filter_incomplete = true;
                 ogs_error("ogs_ipfw_compile_rule() failed [%s]",
                         flow_description);
                 ogs_free(flow_description);
@@ -1008,6 +1016,7 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_update_pdr(
         }
 
         ogs_pfcp_rule_remove_all(pdr);
+        pdr->sdf_filter_incomplete = false;
 
         for (i = 0; i < ogs_min(OGS_ARRAY_SIZE(message->pdi.sdf_filter),
                     OGS_MAX_NUM_OF_FLOW_IN_PDR); i++) {
@@ -1021,9 +1030,14 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_update_pdr(
             len = ogs_pfcp_parse_sdf_filter(
                     &sdf_filter, &message->pdi.sdf_filter[i]);
             if (message->pdi.sdf_filter[i].len != len) {
+                pdr->sdf_filter_incomplete = true;
                 ogs_error("Invalid SDF Filter");
                 break;
             }
+
+            /* The runtime IP rule matcher does not apply these qualifiers. */
+            if (sdf_filter.ttc || sdf_filter.spi || sdf_filter.fl)
+                pdr->sdf_filter_incomplete = true;
 
             /* Check Previous SDF Filter ID */
             if (sdf_filter.bid) {
@@ -1033,6 +1047,7 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_update_pdr(
             }
 
             if (!oppsite_direction_rule && !sdf_filter.fd) {
+                pdr->sdf_filter_incomplete = true;
                 ogs_error("Not Supported SDF Filter [Flags:0x%x, Len:%d]",
                         sdf_filter.flags, message->pdi.sdf_filter[i].len);
                 ogs_log_hexdump(OGS_LOG_ERROR,
@@ -1071,6 +1086,7 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_update_pdr(
 
                 rv = ogs_ipfw_compile_rule(&rule->ipfw, flow_description);
                 if (rv != OGS_OK) {
+                    pdr->sdf_filter_incomplete = true;
                     ogs_error("ogs_ipfw_compile_rule() failed [%s]",
                             flow_description);
                     ogs_free(flow_description);

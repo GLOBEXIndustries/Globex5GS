@@ -54,12 +54,26 @@
 #include "rule-match.h"
 
 #define UPF_GTP_HANDLED     1
+/* Reserve space for unicast in the shared idle FAR queue. */
+#define UPF_MULTICAST_IDLE_BUFFER_LIMIT 8
 
 const uint8_t proxy_mac_addr[] = { 0x0e, 0x00, 0x00, 0x00, 0x00, 0x01 };
 
 static ogs_pkbuf_pool_t *packet_pool = NULL;
 
-static void upf_gtp_handle_multicast(ogs_pkbuf_t *recvbuf);
+static void upf_gtp_multicast_fanout(
+        const upf_multicast_domain_t *domain, upf_sess_t *origin,
+        ogs_pkbuf_t *packet, int family, bool decrement);
+
+static bool multicast_seen_from_ue(const ogs_pkbuf_t *packet, int family)
+{
+    const uint8_t *ip = packet->data;
+    ogs_hash_t *index = family == AF_INET ?
+        upf_self()->ipv4_hash : upf_self()->ipv6_hash;
+    return ogs_hash_get(index, ip + (family == AF_INET ? 12 : 8),
+            family == AF_INET ? OGS_IPV4_LEN : OGS_IPV6_DEFAULT_PREFIX_LEN / 8)
+        != NULL;
+}
 
 static int check_framed_routes(upf_sess_t *sess, int family, uint32_t *addr)
 {
@@ -113,8 +127,10 @@ static uint16_t _get_eth_type(uint8_t *data, uint len) {
 #endif
 
 /* Owns recvbuf passed to it */
-static void _gtpv1_tun_recv_common_one(ogs_socket_t fd, ogs_pkbuf_t *recvbuf, bool has_eth)
+static void _gtpv1_tun_recv_common_one(
+        const ogs_pfcp_dev_t *dev, ogs_pkbuf_t *recvbuf, bool has_eth)
 {
+    ogs_socket_t fd = dev->fd;
     upf_sess_t *sess = NULL;
     ogs_pfcp_pdr_t *pdr = NULL;
     ogs_pfcp_pdr_t *fallback_pdr = NULL;
@@ -168,6 +184,26 @@ static void _gtpv1_tun_recv_common_one(ogs_socket_t fd, ogs_pkbuf_t *recvbuf, bo
         ogs_pkbuf_pull(recvbuf, ETHER_HDR_LEN);
     }
 
+    if (recvbuf->len < 20 ||
+            ((*(const uint8_t *)recvbuf->data >> 4) == 6 && recvbuf->len < 40))
+        goto cleanup;
+
+    if (ogs_unlikely(upf_multicast_destination(recvbuf))) {
+        const upf_multicast_domain_t *domain = upf_multicast_domain(dev);
+        int family = (*(const uint8_t *)recvbuf->data >> 4) == 4 ?
+            AF_INET : AF_INET6;
+
+        if (upf_multicast_classify(domain, recvbuf) == UPF_MULTICAST_DROP ||
+                multicast_seen_from_ue(recvbuf, family)) {
+            if (upf_self()->multicast.domain_count)
+                upf_metrics_inst_global_inc(UPF_METR_GLOB_CTR_MULTICAST_DROPS);
+            goto cleanup;
+        }
+        upf_metrics_inst_global_inc(UPF_METR_GLOB_CTR_MULTICAST_INGRESS);
+        upf_gtp_multicast_fanout(domain, NULL, recvbuf, family, false);
+        goto cleanup;
+    }
+
     sess = upf_sess_find_by_ue_ip_address(recvbuf);
     if (!sess)
         goto cleanup;
@@ -207,12 +243,8 @@ static void _gtpv1_tun_recv_common_one(ogs_socket_t fd, ogs_pkbuf_t *recvbuf, bo
     if (!pdr)
         pdr = fallback_pdr;
 
-    if (!pdr) {
-        if (ogs_global_conf()->parameter.multicast) {
-            upf_gtp_handle_multicast(recvbuf);
-        }
+    if (!pdr)
         goto cleanup;
-    }
 
     /* Increment total & dl octets + pkts */
     for (i = 0; i < pdr->num_of_urr; i++)
@@ -260,12 +292,13 @@ cleanup:
 
 static void _gtpv1_tun_recv_common_cb(short when, ogs_socket_t fd, bool has_eth, void *data)
 {
+    const ogs_pfcp_dev_t *dev = data;
     unsigned int i;
     for (i = 0; i < UPF_SK_DRAIN_BUDGET; i++) {
         ogs_pkbuf_t *recvbuf = ogs_tun_read(fd, packet_pool);
         if (!recvbuf) /* EAGAIN, no more packets to process for now */
             return;
-        _gtpv1_tun_recv_common_one(fd, recvbuf, has_eth);
+        _gtpv1_tun_recv_common_one(dev, recvbuf, has_eth);
     }
 }
 
@@ -381,6 +414,9 @@ static void _gtpv1_u_recv_one(ogs_socket_t fd, ogs_sock_t *sock, ogs_pkbuf_t *pk
         ogs_pfcp_dev_t *dev = NULL;
         int i;
 
+        if (pkbuf->len < 20 ||
+                ((*(const uint8_t *)pkbuf->data >> 4) == 6 && pkbuf->len < 40))
+            goto cleanup;
         ip_h = (struct ip *)pkbuf->data;
         ogs_assert(ip_h);
 
@@ -468,6 +504,14 @@ static void _gtpv1_u_recv_one(ogs_socket_t fd, ogs_sock_t *sock, ogs_pkbuf_t *pk
                 /* Check if QFI */
                 if (pdr->qfi && pdr->qfi != header_desc.qos_flow_identifier)
                     continue;
+
+                if (pdr->sdf_filter_incomplete &&
+                        upf_self()->multicast.domain_count &&
+                        upf_multicast_destination(pkbuf)) {
+                    upf_metrics_inst_global_inc(
+                            UPF_METR_GLOB_CTR_MULTICAST_DROPS);
+                    goto cleanup;
+                }
 
                 /* Check if Rule List in PDR */
                 if (ogs_list_first(&pdr->rule_list) &&
@@ -762,6 +806,36 @@ static void _gtpv1_u_recv_one(ogs_socket_t fd, ogs_sock_t *sock, ogs_pkbuf_t *pk
 
             dev = subnet->dev;
             ogs_assert(dev);
+
+            if (ogs_unlikely(upf_multicast_destination(pkbuf)) &&
+                    upf_self()->multicast.domain_count) {
+                const upf_multicast_domain_t *domain = upf_multicast_domain(dev);
+                upf_multicast_kind_t kind = upf_multicast_classify(domain, pkbuf);
+                uint8_t hop = ((const uint8_t *)pkbuf->data)[
+                    subnet->family == AF_INET ? 8 : 7];
+
+                if (kind == UPF_MULTICAST_DROP ||
+                    (kind == UPF_MULTICAST_ROUTED && hop <= 1) ||
+                    !upf_multicast_uplink_allowed(domain, sess, pdr,
+                        subnet->family)) {
+                    if (upf_self()->multicast.domain_count)
+                        upf_metrics_inst_global_inc(
+                                UPF_METR_GLOB_CTR_MULTICAST_DROPS);
+                    goto cleanup;
+                }
+
+                upf_metrics_inst_global_inc(UPF_METR_GLOB_CTR_MULTICAST_INGRESS);
+                for (i = 0; i < pdr->num_of_urr; i++)
+                    upf_sess_urr_acc_add(sess, pdr->urr[i], pkbuf->len, true);
+
+                upf_gtp_multicast_fanout(domain, sess, pkbuf, subnet->family,
+                        kind == UPF_MULTICAST_ROUTED);
+                /* The Linux boundary applies its own routing hop. */
+                if (ogs_tun_write(dev->fd, pkbuf) != OGS_OK)
+                    upf_metrics_inst_global_inc(
+                            UPF_METR_GLOB_CTR_MULTICAST_ERRORS);
+                goto cleanup;
+            }
 
             /* Increment total & ul octets + pkts */
             for (i = 0; i < pdr->num_of_urr; i++)
@@ -1066,11 +1140,11 @@ int upf_gtp_open(void)
         if (dev->is_tap) {
             _get_dev_mac_addr(dev->ifname, dev->mac_addr);
             dev->poll = ogs_pollset_add(ogs_app()->pollset,
-                    OGS_POLLIN, dev->fd, _gtpv1_tun_recv_eth_cb, NULL);
+                    OGS_POLLIN, dev->fd, _gtpv1_tun_recv_eth_cb, dev);
             ogs_assert(dev->poll);
         } else {
             dev->poll = ogs_pollset_add(ogs_app()->pollset,
-                    OGS_POLLIN, dev->fd, _gtpv1_tun_recv_cb, NULL);
+                    OGS_POLLIN, dev->fd, _gtpv1_tun_recv_cb, dev);
             ogs_assert(dev->poll);
         }
 
@@ -1113,47 +1187,75 @@ void upf_gtp_close(void)
     }
 }
 
-static void upf_gtp_handle_multicast(ogs_pkbuf_t *recvbuf)
+static void upf_gtp_multicast_fanout(
+        const upf_multicast_domain_t *domain, upf_sess_t *origin,
+        ogs_pkbuf_t *packet, int family, bool decrement)
 {
-    struct ip *ip_h =  NULL;
-    struct ip6_hdr *ip6_h = NULL;
-    ogs_pfcp_user_plane_report_t report;
+    upf_sess_t *sess = NULL;
+    int replicas = 0, buffered = 0, dropped = 0;
 
-    ip_h = (struct ip *)recvbuf->data;
-    if (ip_h->ip_v == 6) {
-#if COMPILE_ERROR_IN_MAC_OS_X  /* Compiler error in Mac OS X platform */
-        ip6_h = (struct ip6_hdr *)recvbuf->data;
-        if (IN6_IS_ADDR_MULTICAST(&ip6_h->ip6_dst))
-#else
-        struct in6_addr ip6_dst;
-        ip6_h = (struct ip6_hdr *)recvbuf->data;
-        memcpy(&ip6_dst, &ip6_h->ip6_dst, sizeof(struct in6_addr));
-        if (IN6_IS_ADDR_MULTICAST(&ip6_dst))
-#endif
-        {
-            upf_sess_t *sess = NULL;
+    ogs_list_for_each(&upf_self()->sess_list, sess) {
+        ogs_pfcp_pdr_t *pdr = NULL;
+        ogs_pfcp_far_t *far = NULL;
+        ogs_pfcp_user_plane_report_t report;
+        ogs_pkbuf_t *copy = NULL;
+        bool buffering;
 
-            /* IPv6 Multicast */
-            ogs_list_for_each(&upf_self()->sess_list, sess) {
-                if (sess->ipv6) {
-                    /* PDN IPv6 is available */
-                    ogs_pfcp_pdr_t *pdr = NULL;
+        if (sess == origin || !upf_multicast_owns_address(domain, sess, family))
+            continue;
+        pdr = upf_multicast_downlink_pdr(domain, sess, packet);
+        if (!pdr) {
+            dropped++;
+            continue;
+        }
+        far = pdr->far;
+        buffering = !(far->apply_action & OGS_PFCP_APPLY_ACTION_FORW);
+        if (buffering &&
+                far->num_of_buffered_gtpu >= UPF_MULTICAST_IDLE_BUFFER_LIMIT) {
+            dropped++;
+            continue;
+        }
 
-                    ogs_list_for_each(&sess->pfcp.pdr_list, pdr) {
-                        if (pdr->src_if == OGS_PFCP_INTERFACE_CORE) {
-                            ogs_pkbuf_t *sendbuf = ogs_pkbuf_copy(recvbuf);
-                            ogs_assert(sendbuf);
-                            ogs_assert(true ==
-                                ogs_pfcp_up_handle_pdr(
-                                    pdr, OGS_GTPU_MSGTYPE_GPDU, 0,
-                                    NULL, sendbuf, &report));
-                            break;
-                        }
-                    }
+        /* Each recipient can overwrite the encapsulation or retain a buffered
+         * copy. ogs_pkbuf_copy() shares storage in the non-talloc build. */
+        copy = ogs_pkbuf_alloc(packet_pool, OGS_MAX_PKT_LEN);
+        if (!copy) {
+            upf_metrics_inst_global_inc(UPF_METR_GLOB_CTR_MULTICAST_ERRORS);
+            break;
+        }
+        ogs_pkbuf_reserve(copy, OGS_TUN_MAX_HEADROOM);
+        ogs_pkbuf_put_data(copy, packet->data, packet->len);
+        if (decrement && !upf_multicast_decrement(copy)) {
+            ogs_pkbuf_free(copy);
+            dropped++;
+            continue;
+        }
 
-                    return;
-                }
+        for (int i = 0; i < pdr->num_of_urr; i++)
+            upf_sess_urr_acc_add(sess, pdr->urr[i], copy->len, false);
+
+        /* PFCP takes ownership, including buffering according to the FAR. */
+        ogs_assert(ogs_pfcp_up_handle_pdr(pdr, OGS_GTPU_MSGTYPE_GPDU,
+                    0, NULL, copy, &report));
+        replicas++;
+        buffered += buffering;
+
+        if (report.type.downlink_data_report &&
+                (far->apply_action & OGS_PFCP_APPLY_ACTION_NOCP)) {
+            report.downlink_data.pdr_id = pdr->id;
+            if (pdr->qer && pdr->qer->qfi)
+                report.downlink_data.qfi = pdr->qer->qfi;
+            if (upf_pfcp_send_session_report_request(sess, &report) != OGS_OK) {
+                upf_metrics_inst_global_inc(UPF_METR_GLOB_CTR_MULTICAST_ERRORS);
+                ogs_error("Multicast PFCP session report failed");
             }
         }
     }
+
+    if (replicas)
+        upf_metrics_inst_global_add(UPF_METR_GLOB_CTR_MULTICAST_REPLICAS, replicas);
+    if (buffered)
+        upf_metrics_inst_global_add(UPF_METR_GLOB_CTR_MULTICAST_BUFFERED, buffered);
+    if (dropped)
+        upf_metrics_inst_global_add(UPF_METR_GLOB_CTR_MULTICAST_DROPS, dropped);
 }

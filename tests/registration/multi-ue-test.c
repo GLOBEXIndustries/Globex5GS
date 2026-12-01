@@ -19,6 +19,10 @@
 
 #include "test-common.h"
 
+#if defined(__linux__)
+#include "multicast-lab.h"
+#endif
+
 #define NUM_OF_TEST_UE 3
 
 static void test1_func(abts_case *tc, void *data)
@@ -238,6 +242,13 @@ static void test1_func(abts_case *tc, void *data)
         ABTS_INT_EQUAL(tc, OGS_OK, rv);
     }
 
+#if defined(__linux__)
+    if (getenv("GLOBEX5GS_MULTICAST_LAB"))
+        test_multicast_lab(tc, gtpu, test_ue, NUM_OF_TEST_UE, false);
+    if (getenv("GLOBEX5GS_MULTICAST_BENCH"))
+        test_multicast_benchmark(tc, gtpu, test_ue, NUM_OF_TEST_UE, 0);
+#endif
+
     for (i = 0; i < NUM_OF_TEST_UE; i++) {
         int target = (i + 1) % NUM_OF_TEST_UE;
         char dst_ip[OGS_ADDRSTRLEN];
@@ -319,6 +330,18 @@ static void test1_func(abts_case *tc, void *data)
         ABTS_PTR_NOTNULL(tc, sendbuf);
         rv = testgnb_ngap_send(ngap, sendbuf);
         ABTS_INT_EQUAL(tc, OGS_OK, rv);
+
+#if defined(__linux__)
+        if (i == 0 && getenv("GLOBEX5GS_MULTICAST_LAB")) {
+            /* Let the completed release propagate to N4 before probing. */
+            ogs_msleep(300);
+            test_multicast_lab(tc, gtpu, test_ue, NUM_OF_TEST_UE, true);
+        }
+        if (i < NUM_OF_TEST_UE - 1 && getenv("GLOBEX5GS_MULTICAST_BENCH")) {
+            ogs_msleep(300);
+            test_multicast_benchmark(tc, gtpu, test_ue, NUM_OF_TEST_UE, i + 1);
+        }
+#endif
     }
 
     for (i = 0; i < NUM_OF_TEST_UE; i++) {

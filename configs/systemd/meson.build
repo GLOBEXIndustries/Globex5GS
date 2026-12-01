@@ -36,6 +36,10 @@ systemd_conf_in = '''
     globex5gs-eird.service
 '''.split()
 
+if host_system == 'linux'
+    systemd_conf_in += ['globex5gs-trusted-land.service']
+endif
+
 foreach file : systemd_conf_in
     configure_file(
             input : file + '.in',

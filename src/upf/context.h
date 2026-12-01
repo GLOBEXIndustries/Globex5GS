@@ -35,6 +35,7 @@
 #include "timer.h"
 #include "upf-sm.h"
 #include "metrics.h"
+#include "multicast.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -59,6 +60,7 @@ typedef struct upf_context_s {
     struct upf_route_trie_node *ipv6_framed_routes;
 
     ogs_list_t sess_list;
+    upf_multicast_config_t multicast;
 } upf_context_t;
 
 /* trie mapping from IP framed routes to session. */

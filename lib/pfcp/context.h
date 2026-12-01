@@ -215,6 +215,7 @@ typedef struct ogs_pfcp_pdr_s {
     } flow[OGS_MAX_NUM_OF_FLOW_IN_PDR];;
 
     ogs_list_t              rule_list;      /* Rule List */
+    bool                    sdf_filter_incomplete;
 
     /* Related Context */
     ogs_pfcp_sess_t         *sess;

@@ -45,6 +45,8 @@ Use your approved local packages or package repository on the intended lab host.
 
 ## Migrate from Open5GS
 
+The optional Phase 0.6 trusted LAN profile is installed disabled. Follow the dedicated deployment guide to configure and test it before enabling the service on an authorized Linux host. [Trusted LAN and multicast](MULTICAST.md)
+
 | Item | Globex5GS example |
 | --- | --- |
 | Version and options | `globex5gs-amfd -v`, `globex5gs-amfd -h` |

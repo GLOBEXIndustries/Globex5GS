@@ -31,6 +31,10 @@ test5gc_registration_sources = files('''
     crash-test.c
 '''.split())
 
+if host_system == 'linux'
+    test5gc_registration_sources += files('multicast-lab.c')
+endif
+
 test5gc_registration_exe = executable('registration',
     sources : test5gc_registration_sources,
     c_args : testunit_core_cc_flags,

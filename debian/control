@@ -117,7 +117,11 @@ Multi-Arch: same
 Depends: ${shlibs:Depends},
          ${misc:Depends},
          udev,
+         iproute2,
+         python3 (>= 3.10),
+         python3-yaml,
          globex5gs-common (= ${binary:Version})
+Suggests: nftables, iptables
 Description: Globex5GS UPF (User Plane Function)
  Globex5GS is Globex Industries' 5G Core and EPC for private
  enterprise LTE and 5G SA, derived from upstream Open5GS

@@ -1,5 +1,11 @@
 # Globex5GS changelog
 
+## Unreleased · Phase 0.6 · 2026-12-01
+
+- Added opt-in scoped, no-NAT trusted LAN routing for IP PDU sessions with nftables or iptables integration.
+- Added IPv4 and IPv6 multicast flood replication with per-session PFCP policy, tunnel/DNN isolation and Linux link forwarding.
+- Added scoped mDNS and configurable discovery relaying, a systemd-managed Linux helper and reproducible isolated test fixtures.
+
 ## Unreleased · Phase 0.5 · 2026-11-28
 
 - Rebranded core daemons, the WebUI, packages, service names, templates, container files, and administrator commands. Namespaced installed libraries, freeDiameter files, database and logs for side-by-side installation.

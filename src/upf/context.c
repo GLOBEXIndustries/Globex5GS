@@ -172,6 +172,9 @@ int upf_context_parse_config(void)
                     /* handle config in pfcp library */
                 } else if (!strcmp(upf_key, "metrics")) {
                     /* handle config in metrics library */
+                } else if (!strcmp(upf_key, "multicast")) {
+                    rv = upf_multicast_parse_config(&upf_iter);
+                    if (rv != OGS_OK) return rv;
                 } else
                     ogs_warn("unknown key `%s`", upf_key);
             }
@@ -180,6 +183,10 @@ int upf_context_parse_config(void)
 
     rv = upf_context_validation();
     if (rv != OGS_OK) return rv;
+
+    if (ogs_global_conf()->parameter.multicast)
+        ogs_warn("Configure upf.multicast trusted TUN/DNN domains "
+                "to enable IP multicast");
 
     return OGS_OK;
 }
