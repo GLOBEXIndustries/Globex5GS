@@ -72,6 +72,10 @@ typedef struct ogs_pfcp_context_s {
     ogs_hash_t      *object_teid_hash; /* hash table for PFCP OBJ(TEID) */
     ogs_hash_t      *far_f_teid_hash;  /* hash table for FAR(TEID+ADDR) */
     ogs_hash_t      *far_teid_hash; /* hash table for FAR(TEID) */
+
+    /* A successful queue operation takes ownership of an encoded G-PDU. */
+    bool (*queue_gtpu)(ogs_sock_t *sock, ogs_pkbuf_t *pkbuf,
+            uint32_t teid, const ogs_sockaddr_t *to);
 } ogs_pfcp_context_t;
 
 #define OGS_SETUP_PFCP_NODE(__cTX, __pNODE) \

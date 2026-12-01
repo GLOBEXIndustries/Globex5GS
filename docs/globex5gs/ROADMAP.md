@@ -12,6 +12,10 @@ Establish Globex5GS names and private installation paths. Set the default IP poo
 
 Validate routed enterprise connectivity, per-session multicast flooding and scoped discovery with the existing IP PDU types in an isolated Linux test network. Scope each profile to explicitly selected interfaces, prefixes and DNNs. [Trusted LAN and multicast guide](MULTICAST.md)
 
+## Phase 0.7 · High-performance user plane
+
+Compare the frozen and optimized user planes under identical one-session loads. Review socket batching, measured queue limits, higher bitrate provisioning and dedicated hardware qualification. [Performance record](PERFORMANCE.md)
+
 ## Phase 1 · Standards research and design
 
 1. Select applicable 3GPP release versions and trace the requirements for Ethernet PDU session negotiation, PFCP rules, GTP-U framing, Ethernet data-network behavior and lifecycle. Use [ETHERNET-PDU.md](ETHERNET-PDU.md) as the starting source index.

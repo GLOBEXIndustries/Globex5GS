@@ -48,6 +48,17 @@ extern int __upf_log_domain;
 
 struct upf_route_trie_node;
 
+#define UPF_IO_MAX_BATCH 32
+#define UPF_IO_MAX_SOCKET_BUFFER (16U * 1024 * 1024)
+
+typedef struct upf_io_config_s {
+    unsigned int receive_batch;
+    unsigned int transmit_batch;
+    unsigned int receive_buffer;
+    unsigned int transmit_buffer;
+    bool configured;
+} upf_io_config_t;
+
 typedef struct upf_context_s {
     ogs_hash_t *upf_n4_seid_hash;   /* hash table (UPF-N4-SEID) */
     ogs_hash_t *smf_n4_f_seid_hash; /* hash table (SMF-N4-F-SEID) */
@@ -61,6 +72,7 @@ typedef struct upf_context_s {
 
     ogs_list_t sess_list;
     upf_multicast_config_t multicast;
+    upf_io_config_t io;
 } upf_context_t;
 
 /* trie mapping from IP framed routes to session. */

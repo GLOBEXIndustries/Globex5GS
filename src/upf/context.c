@@ -122,7 +122,82 @@ static void upf_sess_clear_ue_ip(upf_sess_t *sess)
 
 static int upf_context_prepare(void)
 {
+    upf_self()->io.receive_batch = 1;
+    upf_self()->io.transmit_batch = 1;
     return OGS_OK;
+}
+
+static int parse_io_config(ogs_yaml_iter_t *parent)
+{
+    upf_io_config_t *io = &upf_self()->io;
+    ogs_yaml_iter_t item;
+    unsigned int seen = 0;
+    const char *field = "performance";
+
+    ogs_yaml_iter_recurse(parent, &item);
+    if (io->configured || ogs_yaml_iter_type(&item) != YAML_MAPPING_NODE)
+        goto invalid;
+    io->configured = true;
+
+    while (ogs_yaml_iter_next(&item)) {
+        unsigned int *target, limit, bit;
+        unsigned int minimum = 0;
+        unsigned long value;
+        const char *input;
+
+        field = ogs_yaml_iter_key(&item);
+        if (!ogs_yaml_iter_has_value(&item))
+            goto invalid;
+        input = ogs_yaml_iter_value(&item);
+        if (!strcmp(field, "backend")) {
+            if ((seen & 1U) || strcmp(input, "socket")) {
+                ogs_error("upf.performance.backend supports only socket");
+                return OGS_ERROR;
+            }
+            seen |= 1U;
+            continue;
+        } else if (!strcmp(field, "receive_batch")) {
+            target = &io->receive_batch;
+            limit = UPF_IO_MAX_BATCH;
+            minimum = 1;
+            bit = 1U << 1;
+        } else if (!strcmp(field, "transmit_batch")) {
+            target = &io->transmit_batch;
+            limit = UPF_IO_MAX_BATCH;
+            minimum = 1;
+            bit = 1U << 2;
+        } else if (!strcmp(field, "receive_buffer")) {
+            target = &io->receive_buffer;
+            limit = UPF_IO_MAX_SOCKET_BUFFER;
+            bit = 1U << 3;
+        } else if (!strcmp(field, "transmit_buffer")) {
+            target = &io->transmit_buffer;
+            limit = UPF_IO_MAX_SOCKET_BUFFER;
+            bit = 1U << 4;
+        } else
+            goto invalid;
+
+        if ((seen & bit) || !*input || input[strspn(input, "0123456789")])
+            goto invalid;
+        seen |= bit;
+        errno = 0;
+        value = strtoul(input, NULL, 10);
+        if (errno || value < minimum || value > limit)
+            goto invalid;
+        *target = (unsigned int)value;
+    }
+
+#if !defined(__linux__)
+    if (io->receive_batch != 1 || io->transmit_batch != 1) {
+        ogs_error("UPF batches larger than one require the Linux socket backend");
+        return OGS_ERROR;
+    }
+#endif
+    return OGS_OK;
+
+invalid:
+    ogs_error("Invalid or duplicate UPF performance setting: %s", field);
+    return OGS_ERROR;
 }
 
 static int upf_context_validation(void)
@@ -174,6 +249,9 @@ int upf_context_parse_config(void)
                     /* handle config in metrics library */
                 } else if (!strcmp(upf_key, "multicast")) {
                     rv = upf_multicast_parse_config(&upf_iter);
+                    if (rv != OGS_OK) return rv;
+                } else if (!strcmp(upf_key, "performance")) {
+                    rv = parse_io_config(&upf_iter);
                     if (rv != OGS_OK) return rv;
                 } else
                     ogs_warn("unknown key `%s`", upf_key);

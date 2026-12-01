@@ -7,12 +7,17 @@ if [[ $$ != 1 ]]; then
         echo "Use as the build user: $0 BUILD_DIR MONGOD LOG_DIR [--benchmark]" >&2
         exit 2
     }
+    batch=${GLOBEX5GS_TEST_UPF_BATCH:-}
+    if [[ -n $batch ]] && ! [[ $batch =~ ^([1-9]|[12][0-9]|3[0-2])$ ]]; then
+        echo 'GLOBEX5GS_TEST_UPF_BATCH must be between 1 and 32.' >&2
+        exit 2
+    fi
     exec sudo unshare --mount --propagation private --net --pid --fork \
         --kill-child --mount-proc bash "$runner" "$(id -un)" \
-        "$(realpath -e -- "$1")" "$(realpath -e -- "$2")" "$(realpath -e -- "$3")" "${4:-}"
+        "$(realpath -e -- "$1")" "$(realpath -e -- "$2")" "$(realpath -e -- "$3")" "${4:-}" "$batch"
 fi
 
-[[ $EUID == 0 && $# == 5 ]]
+[[ $EUID == 0 && $# == 6 ]]
 [[ $(ip -o link show | cut -d: -f2 | xargs) == lo ]]
 test_user=$1
 build=$2
@@ -77,9 +82,14 @@ sysctl -qw net.ipv4.ip_forward=1 net.ipv6.conf.all.forwarding=1
 nft add table inet multicast_lab
 nft 'add chain inet multicast_lab forward { type filter hook forward priority filter; policy drop; }'
 
-awk '
+awk -v batch="$6" '
     /^upf:$/ {
         print
+        if (batch != "") {
+            print "  performance:"
+            print "    receive_batch: " batch
+            print "    transmit_batch: " batch
+        }
         print "  multicast:"
         print "    - {dev: glbxtun, dnn: internet, ipv4: true, ipv6: true, mdns: true}"
         upf = 1

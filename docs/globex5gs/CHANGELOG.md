@@ -1,5 +1,11 @@
 # Globex5GS changelog
 
+## Unreleased · Phase 0.7 · 2026-12-01
+
+- Added opt-in Linux GTP-U receive and transmit batching, per-socket buffer sizing, and UPF I/O counters. The compatibility profile retains individual GTP-U socket calls.
+- Preserved high-bitrate values across subscriber provisioning and 5G signaling. Validated a configurable 20 Gb/s aggregate maximum bitrate in both directions on an isolated PDU session.
+- Added the native single-session performance fixture, read-only host diagnostics, and the initial before-and-after performance report. Multi-gigabit target qualification remains open.
+
 ## Unreleased · Phase 0.6 · 2026-12-01
 
 - Added opt-in scoped, no-NAT trusted LAN routing for IP PDU sessions with nftables or iptables integration.

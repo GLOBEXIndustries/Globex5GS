@@ -1,0 +1,4 @@
+name,mode,inner_bytes,pps,seconds,flows
+uplink_smoke,ul,1200,5000,2,1
+downlink_smoke,dl,1200,5000,2,1
+duplex_smoke,bidir,1200,5000,2,1

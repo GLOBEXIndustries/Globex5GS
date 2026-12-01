@@ -28,6 +28,13 @@ Before future distribution, review AGPL §§4–6 for license and notice preserv
 | [FORWARDING.md](FORWARDING.md) | Native forwarding installation, administrator overrides and isolation |
 | [NETWORK-DEFAULTS.md](NETWORK-DEFAULTS.md) | UE address allocation and DNS behavior |
 | [MULTICAST.md](MULTICAST.md) | Routed trusted LAN access, multicast, discovery and lab evidence |
+| [PERFORMANCE.md](PERFORMANCE.md) | Phase 0.7 baseline, optimized comparisons and qualification status |
+| [USER-PLANE-ARCHITECTURE.md](USER-PLANE-ARCHITECTURE.md) | Packet ownership, socket batching and session-state boundaries |
+| [BENCHMARKING.md](BENCHMARKING.md) | Reproducible single-session N3/N6 harness and profiling |
+| [HARDWARE-RECOMMENDATIONS.md](HARDWARE-RECOMMENDATIONS.md) | Observed hardware, NUMA and virtualization guidance |
+| [KERNEL-TUNING.md](KERNEL-TUNING.md) | Socket profiles and MTU budgets |
+| [ACCELERATION.md](ACCELERATION.md) | Backend candidates and performance diagnostics |
+| [BITRATES.md](BITRATES.md) | Provisioning and wire bitrate limits |
 | [PHASE-0.5.md](PHASE-0.5.md) | Rebranding, installation and regression evidence |
 | [BASELINE.md](BASELINE.md) | Build and automated test evidence |
 | [TESTING.md](TESTING.md) | Network lab and simulator assessment |

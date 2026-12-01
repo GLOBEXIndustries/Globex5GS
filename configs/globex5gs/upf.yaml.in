@@ -37,6 +37,12 @@ upf:
 # Omitting multicast disables it. Use one trusted DNN per TUN and explicit
 # family switches. Linux-side LAN routing or scoped proxying is configured
 # separately. See the Globex5GS multicast guide before enabling a domain.
+#  performance:
+#    backend: socket
+#    receive_batch: 16     # Linux, maximum 32. Default 1.
+#    transmit_batch: 16    # Linux, maximum 32. Default 1.
+#    receive_buffer: 0    # Socket bytes requested, 0 keeps the system default.
+#    transmit_buffer: 0
   metrics:
     server:
       - address: 127.0.0.7

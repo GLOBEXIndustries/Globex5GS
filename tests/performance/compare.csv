@@ -1,0 +1,10 @@
+name,mode,inner_bytes,pps,seconds,flows
+ul_reference,ul,1400,30000,3,1
+dl_reference,dl,1400,30000,3,1
+ul_large,ul,1400,115000,3,1
+dl_large,dl,1400,115000,3,1
+duplex_large,bidir,1400,65000,3,1
+ul_16_flows,ul,1400,85000,3,16
+dl_16_flows,dl,1400,85000,3,16
+ul_large_repeat,ul,1400,115000,3,1
+dl_large_repeat,dl,1400,115000,3,1

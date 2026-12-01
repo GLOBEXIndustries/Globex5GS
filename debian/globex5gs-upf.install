@@ -1,4 +1,5 @@
 usr/bin/globex5gs-upfd
+usr/bin/globex5gs-perfcheck
 configs/globex5gs/upf.yaml etc/globex5gs
 etc/globex5gs/trusted-lan.yaml
 usr/lib/*/globex5gs/trusted-lan/*.py

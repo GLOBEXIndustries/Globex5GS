@@ -30,7 +30,13 @@ ogs_pkbuf_t *ogs_tun_read(ogs_socket_t fd, ogs_pkbuf_pool_t *packet_pool)
     ogs_assert(fd != INVALID_SOCKET);
 
     recvbuf = ogs_pkbuf_alloc(packet_pool, OGS_MAX_PKT_LEN);
-    ogs_assert(recvbuf);
+    if (!recvbuf) {
+        uint8_t discarded;
+
+        /* On buffer pressure consume one packet and yield the poll loop. */
+        ogs_read(fd, &discarded, sizeof(discarded));
+        return NULL;
+    }
     ogs_pkbuf_reserve(recvbuf, OGS_TUN_MAX_HEADROOM);
     ogs_pkbuf_put(recvbuf, OGS_MAX_PKT_LEN-OGS_TUN_MAX_HEADROOM);
 

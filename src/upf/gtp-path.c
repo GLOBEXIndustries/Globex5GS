@@ -17,7 +17,12 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
 #include "context.h"
+
+#include <limits.h>
 
 #if HAVE_NETINET_IP_H
 #include <netinet/ip.h>
@@ -60,6 +65,134 @@
 const uint8_t proxy_mac_addr[] = { 0x0e, 0x00, 0x00, 0x00, 0x00, 0x01 };
 
 static ogs_pkbuf_pool_t *packet_pool = NULL;
+static ogs_timer_t *io_metrics_timer;
+/* The UPF event loop is the sole writer. Publish deltas away from packet I/O. */
+static uint64_t io_metrics[_UPF_METR_GLOB_MAX];
+
+static void publish_io_metrics(void *unused)
+{
+    unsigned int i;
+
+    for (i = UPF_METR_GLOB_CTR_RX_CALLS; i < _UPF_METR_GLOB_MAX; i++) {
+        while (io_metrics[i]) {
+            int delta = (int)ogs_min(io_metrics[i], (uint64_t)INT_MAX);
+
+            upf_metrics_inst_global_add(i, delta);
+            io_metrics[i] -= delta;
+        }
+    }
+    ogs_timer_start(io_metrics_timer, ogs_time_from_sec(1));
+}
+
+#if defined(__linux__)
+static ogs_pkbuf_t *receive_slots[UPF_IO_MAX_BATCH];
+
+static void free_receive_slots(void)
+{
+    unsigned int i;
+
+    for (i = 0; i < OGS_ARRAY_SIZE(receive_slots); i++) {
+        if (receive_slots[i]) {
+            ogs_pkbuf_free(receive_slots[i]);
+            receive_slots[i] = NULL;
+        }
+    }
+}
+
+static struct {
+    bool active;
+    unsigned int count;
+    ogs_sock_t *sock;
+    ogs_pkbuf_t *packets[UPF_IO_MAX_BATCH];
+    ogs_sockaddr_t addresses[UPF_IO_MAX_BATCH];
+} transmit;
+
+static void flush_gtpu_batch(void)
+{
+    struct mmsghdr messages[UPF_IO_MAX_BATCH] = {0};
+    struct iovec vectors[UPF_IO_MAX_BATCH];
+    unsigned int i, sent = 0;
+    bool interrupted = false;
+
+    for (i = 0; i < transmit.count; i++) {
+        vectors[i].iov_base = transmit.packets[i]->data;
+        vectors[i].iov_len = transmit.packets[i]->len;
+        messages[i].msg_hdr.msg_name = &transmit.addresses[i].sa;
+        messages[i].msg_hdr.msg_namelen =
+            ogs_sockaddr_len(&transmit.addresses[i]);
+        messages[i].msg_hdr.msg_iov = &vectors[i];
+        messages[i].msg_hdr.msg_iovlen = 1;
+    }
+
+    for (i = 0; i < transmit.count;) {
+        int rv;
+
+        io_metrics[UPF_METR_GLOB_CTR_TX_BATCH_CALLS]++;
+        rv = sendmmsg(transmit.sock->fd, messages + i, transmit.count - i,
+                MSG_DONTWAIT);
+        if (rv > 0) {
+            i += rv;
+            sent += rv;
+            interrupted = false;
+        } else if (rv < 0 && errno == EINTR && !interrupted) {
+            interrupted = true;
+        } else if (rv < 0 && errno == ENOSYS) {
+            ogs_warn("sendmmsg unavailable, using individual GTP-U sends");
+            upf_self()->io.transmit_batch = 1;
+            for (; i < transmit.count; i++) {
+                io_metrics[UPF_METR_GLOB_CTR_TX_BATCH_CALLS]++;
+                if (ogs_sendto(transmit.sock->fd, vectors[i].iov_base,
+                            vectors[i].iov_len, MSG_DONTWAIT,
+                            &transmit.addresses[i]) == (ssize_t)vectors[i].iov_len)
+                    sent++;
+            }
+        } else if (rv == 0 || errno == EAGAIN || errno == EINTR) {
+            /* Do not grow a retry queue or spin when the socket is full. */
+            break;
+        } else {
+            /* A datagram-specific send failure must not block the suffix. */
+            i++;
+        }
+    }
+
+    for (i = 0; i < transmit.count; i++)
+        ogs_pkbuf_free(transmit.packets[i]);
+    io_metrics[UPF_METR_GLOB_CTR_TX_BATCH_DATAGRAMS] += sent;
+    io_metrics[UPF_METR_GLOB_CTR_TX_BATCH_DROPS] += transmit.count - sent;
+    transmit.count = 0;
+}
+
+static bool queue_gtpu(ogs_sock_t *sock, ogs_pkbuf_t *packet,
+        uint32_t teid, const ogs_sockaddr_t *to)
+{
+    unsigned int index;
+    ogs_gtp2_header_t *header = (ogs_gtp2_header_t *)packet->data;
+
+    if (!transmit.active || upf_self()->io.transmit_batch == 1)
+        return false;
+    if (transmit.count && transmit.sock != sock)
+        flush_gtpu_batch();
+    if (upf_self()->io.transmit_batch == 1)
+        return false;
+
+    index = transmit.count++;
+    header->teid = htobe32(teid);
+    transmit.sock = sock;
+    transmit.packets[index] = packet;
+    transmit.addresses[index] = *to;
+    if (transmit.count == upf_self()->io.transmit_batch)
+        flush_gtpu_batch();
+    return true;
+}
+#endif
+
+static void flush_pending_gtpu(void)
+{
+#if defined(__linux__)
+    if (transmit.count)
+        flush_gtpu_batch();
+#endif
+}
 
 static void upf_gtp_multicast_fanout(
         const upf_multicast_domain_t *domain, upf_sess_t *origin,
@@ -147,8 +280,10 @@ static void _gtpv1_tun_recv_common_one(
             if (is_arp_req(recvbuf->data, recvbuf->len) &&
                     upf_sess_find_by_ipv4(
                         arp_parse_target_addr(recvbuf->data, recvbuf->len))) {
+                flush_pending_gtpu();
                 replybuf = ogs_pkbuf_alloc(packet_pool, OGS_MAX_PKT_LEN);
-                ogs_assert(replybuf);
+                if (!replybuf)
+                    goto cleanup;
                 ogs_pkbuf_reserve(replybuf, OGS_TUN_MAX_HEADROOM);
                 ogs_pkbuf_put(replybuf, OGS_MAX_PKT_LEN-OGS_TUN_MAX_HEADROOM);
                 size = arp_reply(replybuf->data, recvbuf->data, recvbuf->len,
@@ -160,8 +295,10 @@ static void _gtpv1_tun_recv_common_one(
             }
         } else if (eth_type == ETHERTYPE_IPV6 &&
                     is_nd_req(recvbuf->data, recvbuf->len)) {
+            flush_pending_gtpu();
             replybuf = ogs_pkbuf_alloc(packet_pool, OGS_MAX_PKT_LEN);
-            ogs_assert(replybuf);
+            if (!replybuf)
+                goto cleanup;
             ogs_pkbuf_reserve(replybuf, OGS_TUN_MAX_HEADROOM);
             ogs_pkbuf_put(replybuf, OGS_MAX_PKT_LEN-OGS_TUN_MAX_HEADROOM);
             size = nd_reply(replybuf->data, recvbuf->data, recvbuf->len,
@@ -294,12 +431,19 @@ static void _gtpv1_tun_recv_common_cb(short when, ogs_socket_t fd, bool has_eth,
 {
     const ogs_pfcp_dev_t *dev = data;
     unsigned int i;
+#if defined(__linux__)
+    transmit.active = upf_self()->io.transmit_batch > 1;
+#endif
     for (i = 0; i < UPF_SK_DRAIN_BUDGET; i++) {
         ogs_pkbuf_t *recvbuf = ogs_tun_read(fd, packet_pool);
         if (!recvbuf) /* EAGAIN, no more packets to process for now */
-            return;
+            break;
         _gtpv1_tun_recv_common_one(dev, recvbuf, has_eth);
     }
+#if defined(__linux__)
+    flush_pending_gtpu();
+    transmit.active = false;
+#endif
 }
 
 static void _gtpv1_tun_recv_cb(short when, ogs_socket_t fd, void *data)
@@ -325,7 +469,12 @@ static void _gtpv1_u_recv_one(ogs_socket_t fd, ogs_sock_t *sock, ogs_pkbuf_t *pk
     ogs_pfcp_user_plane_report_t report;
 
     ogs_assert(pkbuf);
-    ogs_assert(pkbuf->len);
+    if (pkbuf->len < OGS_GTPV1U_HEADER_LEN ||
+            (unsigned int)(pkbuf->data[2] << 8 | pkbuf->data[3]) >
+                pkbuf->len - OGS_GTPV1U_HEADER_LEN) {
+        io_metrics[UPF_METR_GLOB_CTR_RX_DROPS]++;
+        goto cleanup;
+    }
 
     gtp_h = (ogs_gtp2_header_t *)pkbuf->data;
     if (gtp_h->version != OGS_GTP2_VERSION_1) {
@@ -352,6 +501,7 @@ static void _gtpv1_u_recv_one(ogs_socket_t fd, ogs_sock_t *sock, ogs_pkbuf_t *pk
             /* Echo reply */
             ogs_info("[SEND] Echo Response to [%s]", OGS_ADDR(from, buf1));
 
+            flush_pending_gtpu();
             sent = ogs_sendto(fd, echo_rsp->data, echo_rsp->len, 0, from);
             if (sent < 0 || sent != echo_rsp->len) {
                 ogs_log_message(OGS_LOG_ERROR, ogs_socket_errno,
@@ -452,6 +602,7 @@ static void _gtpv1_u_recv_one(ogs_socket_t fd, ogs_sock_t *sock, ogs_pkbuf_t *pk
                         OGS_ADDR(&sock->local_addr, buf1),
                         header_desc.teid,
                         OGS_ADDR(from, buf2));
+                flush_pending_gtpu();
                 ogs_gtp1_send_error_indication(
                         sock, header_desc.teid,
                         header_desc.qos_flow_identifier, from);
@@ -579,6 +730,7 @@ static void _gtpv1_u_recv_one(ogs_socket_t fd, ogs_sock_t *sock, ogs_pkbuf_t *pk
                             OGS_ADDR(&sock->local_addr, buf1),
                             header_desc.teid,
                             OGS_ADDR(from, buf2));
+                    flush_pending_gtpu();
                     ogs_gtp1_send_error_indication(
                             sock, header_desc.teid,
                             header_desc.qos_flow_identifier, from);
@@ -1011,25 +1163,50 @@ cleanup:
     ogs_pkbuf_free(pkbuf);
 }
 
-static void _gtpv1_u_recv_cb(short when, ogs_socket_t fd, void *data)
+static ogs_pkbuf_t *new_receive_buffer(void)
 {
-    ogs_sock_t *sock = NULL;
-    unsigned int i;
+    ogs_pkbuf_t *packet = ogs_pkbuf_alloc(packet_pool, OGS_MAX_PKT_LEN);
 
-    ogs_assert(fd != INVALID_SOCKET);
-    sock = data;
-    ogs_assert(sock);
+    if (packet) {
+        ogs_pkbuf_reserve(packet, OGS_TUN_MAX_HEADROOM);
+        ogs_pkbuf_put(packet, OGS_MAX_PKT_LEN - OGS_TUN_MAX_HEADROOM);
+    }
+    return packet;
+}
+
+static void discard_on_pool_exhaustion(ogs_socket_t fd)
+{
+    uint8_t ignored;
+    ssize_t rv;
+
+    io_metrics[UPF_METR_GLOB_CTR_RX_CALLS]++;
+    rv = ogs_recv(fd, &ignored, sizeof(ignored), 0);
+    if (rv >= 0) {
+        io_metrics[UPF_METR_GLOB_CTR_RX_DATAGRAMS]++;
+        io_metrics[UPF_METR_GLOB_CTR_RX_DROPS]++;
+    }
+}
+
+static void receive_gtpu(ogs_socket_t fd, ogs_sock_t *sock)
+{
+    unsigned int i;
 
     for (i = 0; i < UPF_SK_DRAIN_BUDGET; i++) {
         ssize_t size;
-        ogs_sockaddr_t from;
-        ogs_pkbuf_t *pkbuf = ogs_pkbuf_alloc(packet_pool, OGS_MAX_PKT_LEN);
-        ogs_assert(pkbuf);
-        ogs_pkbuf_reserve(pkbuf, OGS_TUN_MAX_HEADROOM);
-        ogs_pkbuf_put(pkbuf, OGS_MAX_PKT_LEN-OGS_TUN_MAX_HEADROOM);
+        int flags = 0;
+        ogs_sockaddr_t from = {0};
+        ogs_pkbuf_t *pkbuf = new_receive_buffer();
 
-        size = ogs_recvfrom(fd, pkbuf->data, pkbuf->len, 0, &from);
-        if (size <= 0) {
+        if (!pkbuf) {
+            discard_on_pool_exhaustion(fd);
+            return;
+        }
+#if defined(__linux__)
+        flags = MSG_TRUNC;
+#endif
+        io_metrics[UPF_METR_GLOB_CTR_RX_CALLS]++;
+        size = ogs_recvfrom(fd, pkbuf->data, pkbuf->len, flags, &from);
+        if (size < 0) {
             /* EAGAIN on a non-blocking UDP socket means the kernel rx queue
             * has been drained -- return to the event loop for the next
             * wakeup.  Surface only real errors. */
@@ -1038,14 +1215,104 @@ static void _gtpv1_u_recv_cb(short when, ogs_socket_t fd, void *data)
             ogs_pkbuf_free(pkbuf);
             return;
         }
+        io_metrics[UPF_METR_GLOB_CTR_RX_DATAGRAMS]++;
+        if ((size_t)size > pkbuf->len) {
+            io_metrics[UPF_METR_GLOB_CTR_RX_DROPS]++;
+            ogs_pkbuf_free(pkbuf);
+            continue;
+        }
         ogs_pkbuf_trim(pkbuf, size);
         _gtpv1_u_recv_one(fd, sock, pkbuf, &from);
     }
 }
 
+#if defined(__linux__)
+static void receive_gtpu_batch(ogs_socket_t fd, ogs_sock_t *sock)
+{
+    struct mmsghdr messages[UPF_IO_MAX_BATCH] = {0};
+    struct iovec vectors[UPF_IO_MAX_BATCH];
+    ogs_sockaddr_t peers[UPF_IO_MAX_BATCH] = {0};
+    unsigned int limit = ogs_min(upf_self()->io.receive_batch,
+            UPF_SK_DRAIN_BUDGET);
+    unsigned int count;
+    int result, i;
+
+    for (count = 0; count < limit; count++) {
+        ogs_pkbuf_t *packet = receive_slots[count];
+
+        if (!packet) {
+            packet = new_receive_buffer();
+            if (!packet)
+                break;
+            receive_slots[count] = packet;
+        }
+        vectors[count].iov_base = packet->data;
+        vectors[count].iov_len = packet->len;
+        messages[count].msg_hdr.msg_name = &peers[count].sa;
+        messages[count].msg_hdr.msg_namelen = sizeof(peers[count].ss);
+        messages[count].msg_hdr.msg_iov = &vectors[count];
+        messages[count].msg_hdr.msg_iovlen = 1;
+    }
+    if (!count) {
+        discard_on_pool_exhaustion(fd);
+        return;
+    }
+
+    io_metrics[UPF_METR_GLOB_CTR_RX_CALLS]++;
+    result = recvmmsg(fd, messages, count, MSG_DONTWAIT, NULL);
+    if (result < 0) {
+        if (errno == ENOSYS) {
+            ogs_warn("recvmmsg unavailable, using individual GTP-U receives");
+            upf_self()->io.receive_batch = 1;
+            free_receive_slots();
+            receive_gtpu(fd, sock);
+        } else if (errno != EAGAIN && errno != EINTR)
+            ogs_log_message(OGS_LOG_ERROR, errno, "recvmmsg() failed");
+        return;
+    }
+    io_metrics[UPF_METR_GLOB_CTR_RX_DATAGRAMS] += result;
+    for (i = 0; i < result; i++) {
+        ogs_pkbuf_t *packet = receive_slots[i];
+
+        if (messages[i].msg_hdr.msg_flags & MSG_TRUNC ||
+                messages[i].msg_len > packet->len) {
+            io_metrics[UPF_METR_GLOB_CTR_RX_DROPS]++;
+            continue;
+        }
+        receive_slots[i] = NULL;
+        ogs_pkbuf_trim(packet, messages[i].msg_len);
+        _gtpv1_u_recv_one(fd, sock, packet, &peers[i]);
+    }
+}
+#endif
+
+static void _gtpv1_u_recv_cb(short when, ogs_socket_t fd, void *data)
+{
+    ogs_sock_t *sock = data;
+
+    ogs_assert(fd != INVALID_SOCKET);
+    ogs_assert(sock);
+#if defined(__linux__)
+    transmit.active = upf_self()->io.transmit_batch > 1;
+    if (upf_self()->io.receive_batch > 1)
+        receive_gtpu_batch(fd, sock);
+    else
+        receive_gtpu(fd, sock);
+#if OGS_USE_TALLOC != 1
+    /* Receive storage shares a bounded pool with TUN and FAR buffers. */
+    free_receive_slots();
+#endif
+    flush_pending_gtpu();
+    transmit.active = false;
+#else
+    receive_gtpu(fd, sock);
+#endif
+}
+
 int upf_gtp_init(void)
 {
     ogs_pkbuf_config_t config;
+    memset(io_metrics, 0, sizeof(io_metrics));
     memset(&config, 0, sizeof config);
 
     config.cluster_2048_pool = ogs_app()->pool.gtpu;
@@ -1064,6 +1331,9 @@ int upf_gtp_init(void)
 
 void upf_gtp_final(void)
 {
+#if defined(__linux__)
+    free_receive_slots();
+#endif
     ogs_pkbuf_pool_destroy(packet_pool);
 }
 
@@ -1093,17 +1363,48 @@ static void _get_dev_mac_addr(char *ifname, uint8_t *mac_addr)
 #endif
 }
 
+static int gtpu_socket_buffer(ogs_sock_t *sock, int option,
+        unsigned int requested, const char *name)
+{
+    int size = (int)requested;
+    socklen_t len = sizeof(size);
+
+    if (!requested)
+        return OGS_OK;
+    if (setsockopt(sock->fd, SOL_SOCKET, option, (const char *)&size,
+                sizeof(size)) != 0 ||
+        getsockopt(sock->fd, SOL_SOCKET, option, (char *)&size, &len) != 0) {
+        ogs_log_message(OGS_LOG_ERROR, ogs_socket_errno,
+                "Cannot set or read GTP-U %s buffer", name);
+        return OGS_ERROR;
+    }
+    ogs_info("GTP-U %s buffer requested=%u actual=%d", name, requested, size);
+#if defined(__linux__)
+    if (size < (int)(requested * 2))
+        ogs_warn("Kernel limited GTP-U %s buffer, see net.core.%s_max",
+                name, option == SO_RCVBUF ? "rmem" : "wmem");
+#endif
+    return OGS_OK;
+}
+
 int upf_gtp_open(void)
 {
     ogs_pfcp_dev_t *dev = NULL;
     ogs_pfcp_subnet_t *subnet = NULL;
     ogs_socknode_t *node = NULL;
     ogs_sock_t *sock = NULL;
+    const upf_io_config_t *io = &upf_self()->io;
     int rc;
 
     ogs_list_for_each(&ogs_gtp_self()->gtpu_list, node) {
         sock = ogs_gtp_server(node);
         if (!sock) return OGS_ERROR;
+
+        if (gtpu_socket_buffer(sock, SO_RCVBUF, io->receive_buffer, "receive")
+                != OGS_OK ||
+            gtpu_socket_buffer(sock, SO_SNDBUF, io->transmit_buffer, "transmit")
+                != OGS_OK)
+            return OGS_ERROR;
 
         if (sock->family == AF_INET)
             ogs_gtp_self()->gtpu_sock = sock;
@@ -1171,6 +1472,19 @@ int upf_gtp_open(void)
         }
     }
 
+    io_metrics_timer = ogs_timer_add(ogs_app()->timer_mgr,
+            publish_io_metrics, NULL);
+    if (!io_metrics_timer) {
+        ogs_error("Could not allocate the UPF I/O statistics timer");
+        return OGS_ERROR;
+    }
+    ogs_timer_start(io_metrics_timer, ogs_time_from_sec(1));
+#if defined(__linux__)
+    if (io->transmit_batch > 1)
+        ogs_pfcp_self()->queue_gtpu = queue_gtpu;
+#endif
+    ogs_info("UPF socket backend, receive batch %u, transmit batch %u",
+            io->receive_batch, io->transmit_batch);
     return OGS_OK;
 }
 
@@ -1178,6 +1492,11 @@ void upf_gtp_close(void)
 {
     ogs_pfcp_dev_t *dev = NULL;
 
+    ogs_pfcp_self()->queue_gtpu = NULL;
+    if (io_metrics_timer) {
+        ogs_timer_delete(io_metrics_timer);
+        io_metrics_timer = NULL;
+    }
     ogs_socknode_remove_all(&ogs_gtp_self()->gtpu_list);
 
     ogs_list_for_each(&ogs_pfcp_self()->dev_list, dev) {

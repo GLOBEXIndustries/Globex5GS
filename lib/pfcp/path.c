@@ -460,6 +460,14 @@ void ogs_pfcp_send_gtpu(ogs_pfcp_pdr_t *pdr, ogs_pkbuf_t *sendbuf)
         return;
     }
 
+    if (ogs_pfcp_self()->queue_gtpu &&
+            sendbuf->len >= OGS_GTPV1U_HEADER_LEN &&
+            ((const ogs_gtp2_header_t *)sendbuf->data)->type ==
+                OGS_GTPU_MSGTYPE_GPDU &&
+            ogs_pfcp_self()->queue_gtpu(gnode->sock, sendbuf,
+                far->outer_header_creation.teid, &gnode->addr))
+        return;
+
     ogs_gtp_send_with_teid(
             gnode->sock,
             sendbuf, far->outer_header_creation.teid,

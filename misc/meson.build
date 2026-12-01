@@ -25,6 +25,9 @@ conf_data.set('localstatedir', localstatedir)
 subdir('db')
 
 if host_system == 'linux'
+    install_data('globex5gs-perfcheck',
+        install_dir : bindir,
+        install_mode : 'rwxr-xr-x')
     install_data(
         'trusted-lan/relay.py',
         'trusted-lan/policy.py',

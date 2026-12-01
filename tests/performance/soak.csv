@@ -1,0 +1,2 @@
+name,mode,inner_bytes,pps,seconds,flows
+single_session_duplex,bidir,1400,12000,60,1

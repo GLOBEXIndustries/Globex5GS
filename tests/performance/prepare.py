@@ -1,0 +1,88 @@
+"""Build the isolated registration adapter from an already-built Meson tree."""
+
+import argparse
+import json
+from pathlib import Path
+import shlex
+import subprocess
+
+
+ADAPTER = """
+    {
+        const char *ready = getenv("GLOBEX5GS_PERF_READY");
+        const char *done = getenv("GLOBEX5GS_PERF_DONE");
+        struct sockaddr_in local;
+        socklen_t length = sizeof(local);
+        char ue[INET_ADDRSTRLEN], gnb[INET_ADDRSTRLEN], upf[INET_ADDRSTRLEN];
+        FILE *state;
+
+        ogs_assert(ready && done);
+        sess = test_sess_find_by_psi(test_ue[0], 5);
+        ogs_assert(sess && sess->ue_ip.ipv4 && sess->upf_n3_ip.ipv4);
+        qos_flow = test_qos_flow_find_by_qfi(sess, 1);
+        ogs_assert(qos_flow);
+        ogs_assert(!getsockname(gtpu->sock->fd, (struct sockaddr *)&local, &length));
+        ogs_assert(inet_ntop(AF_INET, &sess->ue_ip.addr, ue, sizeof(ue)));
+        ogs_assert(inet_ntop(AF_INET, &local.sin_addr, gnb, sizeof(gnb)));
+        ogs_assert(inet_ntop(AF_INET, &sess->upf_n3_ip.addr, upf, sizeof(upf)));
+        testgnb_gtpu_close(gtpu);
+        /* Let the completed NGAP response become an active downlink FAR on N4. */
+        ogs_msleep(750);
+        state = fopen(ready, "wx");
+        ogs_assert(state);
+        fprintf(state, "%s %s %s %u %u %u\\\\n",
+                ue, gnb, upf, sess->upf_n3_teid, sess->gnb_n3_teid, qos_flow->qfi);
+        ogs_assert(!fclose(state));
+        while (access(done, F_OK))
+            ogs_msleep(50);
+        gtpu = test_gtpu_server(1, AF_INET);
+        ogs_assert(gtpu);
+    }
+"""
+
+
+def prepare(build, scratch):
+    command_db = json.loads((build / "compile_commands.json").read_text())
+    multiple = next(entry for entry in command_db if entry["file"].endswith("/multi-ue-test.c"))
+    original = (build / multiple["file"]).resolve()
+    text = original.read_text().replace("#define NUM_OF_TEST_UE 3", "#define NUM_OF_TEST_UE 1")
+    if "#define NUM_OF_TEST_UE 1" not in text:
+        raise SystemExit("unexpected registration fixture UE declaration")
+    text = text.replace('#include "test-common.h"', '#include "test-common.h"\n#include <unistd.h>')
+    first = text.index("    for (i = 0; i < NUM_OF_TEST_UE; i++) {\n        int target")
+    last = text.index("    for (i = 0; i < NUM_OF_TEST_UE; i++) {", first + 1)
+    # ABTS derives the suite name from the C source basename.
+    path = scratch / "multi-ue-test.c"
+    path.write_text(text[:first] + ADAPTER.replace("\\\\n", "\\n") + text[last:])
+    obj = scratch / "single-ue-performance.o"
+    compile_args = shlex.split(multiple["command"])
+    original_obj = compile_args[compile_args.index("-o") + 1]
+    compile_args[compile_args.index("-o") + 1] = str(obj)
+    compile_args[compile_args.index("-c") + 1] = str(path)
+    for option in ("-MF", "-MQ"):
+        if option in compile_args:
+            index = compile_args.index(option)
+            compile_args[index + 1] = str(obj) + (".d" if option == "-MF" else "")
+    subprocess.run(compile_args, check=True, cwd=build)
+    lines = subprocess.check_output(
+        ["ninja", "-t", "commands", "tests/registration/registration"], cwd=build, text=True
+    ).splitlines()
+    target = build / "tests/registration/registration-perf"
+    link = shlex.split(lines[-1])
+    link[link.index(original_obj)] = str(obj)
+    link[link.index("-o") + 1] = str(target)
+    subprocess.run(link, check=True, cwd=build)
+    for name in ("n3-traffic", "n3-tun"):
+        subprocess.run(["cc", "-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", "-pthread",
+                        str(Path(__file__).with_name(name + ".c")),
+                        "-o", str(scratch / name)], check=True)
+    print(target)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("build", type=Path)
+    parser.add_argument("scratch", type=Path)
+    args = parser.parse_args()
+    args.scratch.mkdir(mode=0o700, parents=True, exist_ok=True)
+    prepare(args.build.resolve(strict=True), args.scratch.resolve(strict=True))

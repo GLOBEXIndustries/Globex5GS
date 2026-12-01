@@ -1,0 +1,5 @@
+name,mode,inner_bytes,pps,seconds,flows
+tcp_ul_1,tcp-ul,1400,0,3,1
+tcp_dl_1,tcp-dl,1400,0,3,1
+tcp_ul_4,tcp-ul,1400,0,3,4
+tcp_dl_4,tcp-dl,1400,0,3,4
