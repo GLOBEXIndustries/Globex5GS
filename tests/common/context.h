@@ -403,6 +403,8 @@ typedef struct test_ue_s {
     test_attach_request_param_t attach_request_param;
     test_tau_request_param_t tau_request_param;
 
+    ogs_bitrate_t ngap_ue_ambr;
+
     /* 5GC: Last received message */
     S1AP_ProcedureCode_t ngap_procedure_code;
     uint8_t gmm_message_type;
@@ -438,6 +440,7 @@ typedef struct test_sess_s {
     OpenAPI_rat_type_e sbi_rat_type;
 
     ogs_ip_t ue_ip;
+    ogs_bitrate_t ngap_session_ambr, nas_session_ambr;
     ogs_nas_extended_protocol_configuration_options_t network_pco;
 
     ogs_ip_t upf_n3_ip;             /* UPF-N3 IPv4/IPv6 */
@@ -546,6 +549,7 @@ int test_db_remove_ue(test_ue_t *test_ue);
 int test_db_cleanup_eir(void);
 
 bson_t *test_db_new_simple(test_ue_t *test_ue);
+bson_t *test_db_new_simple_with_ambr(test_ue_t *test_ue, int64_t bps);
 bson_t *test_db_new_qos_flow(test_ue_t *test_ue);
 bson_t *test_db_new_qos_flow_bi_directional(test_ue_t *test_ue);
 bson_t *test_db_new_session(test_ue_t *test_ue);

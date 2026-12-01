@@ -427,60 +427,66 @@ void eps_qos_build(ogs_nas_eps_quality_of_service_t *eps_qos, uint8_t qci,
     eps_qos->length = length*4+1;
 }
 
+static const uint64_t unit_bps[] = {
+    [OGS_NAS_BR_UNIT_1K]   = 1000ULL,
+    [OGS_NAS_BR_UNIT_4K]   = 4000ULL,
+    [OGS_NAS_BR_UNIT_16K]  = 16000ULL,
+    [OGS_NAS_BR_UNIT_64K]  = 64000ULL,
+    [OGS_NAS_BR_UNIT_256K] = 256000ULL,
+    [OGS_NAS_BR_UNIT_1M]   = 1000000ULL,
+    [OGS_NAS_BR_UNIT_4M]   = 4000000ULL,
+    [OGS_NAS_BR_UNIT_16M]  = 16000000ULL,
+    [OGS_NAS_BR_UNIT_64M]  = 64000000ULL,
+    [OGS_NAS_BR_UNIT_256M] = 256000000ULL,
+    [OGS_NAS_BR_UNIT_1G]   = 1000000000ULL,
+    [OGS_NAS_BR_UNIT_4G]   = 4000000000ULL,
+    [OGS_NAS_BR_UNIT_16G]  = 16000000000ULL,
+    [OGS_NAS_BR_UNIT_64G]  = 64000000000ULL,
+    [OGS_NAS_BR_UNIT_256G] = 256000000000ULL,
+    [OGS_NAS_BR_UNIT_1T]   = 1000000000000ULL,
+    [OGS_NAS_BR_UNIT_4T]   = 4000000000000ULL,
+    [OGS_NAS_BR_UNIT_16T]  = 16000000000000ULL,
+    [OGS_NAS_BR_UNIT_64T]  = 64000000000000ULL,
+    [OGS_NAS_BR_UNIT_256T] = 256000000000000ULL,
+    [OGS_NAS_BR_UNIT_1P]   = 1000000000000000ULL,
+    [OGS_NAS_BR_UNIT_4P]   = 4000000000000000ULL,
+    [OGS_NAS_BR_UNIT_16P]  = 16000000000000000ULL,
+    [OGS_NAS_BR_UNIT_64P]  = 64000000000000000ULL,
+    [OGS_NAS_BR_UNIT_256P] = 256000000000000000ULL,
+};
+
 void ogs_nas_bitrate_from_uint64(ogs_nas_bitrate_t *nas, uint64_t bitrate)
 {
+    uint8_t unit;
+    uint64_t encoded = 0;
+
     ogs_assert(nas);
     ogs_assert(bitrate);
 
-    bitrate /= 1000; /* bps to Kbps */
-
-    for (nas->unit = OGS_NAS_BR_UNIT_1K;
-            nas->unit < OGS_NAS_BR_UNIT_256P; nas->unit++) {
-        if (bitrate <= 0xFFFFUL) {
-            break;
+    nas->unit = OGS_NAS_BR_UNIT_1K;
+    nas->value = 0;
+    for (unit = OGS_NAS_BR_UNIT_1K; unit <= OGS_NAS_BR_UNIT_256P; unit++) {
+        uint64_t value = ogs_min(bitrate / unit_bps[unit], UINT16_MAX);
+        uint64_t candidate = value * unit_bps[unit];
+        if (candidate > encoded) {
+            nas->unit = unit;
+            nas->value = (uint16_t)value;
+            encoded = candidate;
         }
-        bitrate >>= 2;
+        if (encoded == bitrate)
+            break;
     }
-    nas->value = bitrate;
 }
 
 bool ogs_nas_bitrate_unit_is_valid(ogs_nas_bitrate_t *nas_bitrate)
 {
     ogs_assert(nas_bitrate);
-
     return nas_bitrate->unit >= OGS_NAS_BR_UNIT_1K &&
         nas_bitrate->unit <= OGS_NAS_BR_UNIT_256P;
 }
 
 uint64_t ogs_nas_bitrate_to_uint64(ogs_nas_bitrate_t *nas_bitrate)
 {
-    static const uint64_t unit_bps[] = {
-        [OGS_NAS_BR_UNIT_1K]   = 1000ULL,
-        [OGS_NAS_BR_UNIT_4K]   = 4000ULL,
-        [OGS_NAS_BR_UNIT_16K]  = 16000ULL,
-        [OGS_NAS_BR_UNIT_64K]  = 64000ULL,
-        [OGS_NAS_BR_UNIT_256K] = 256000ULL,
-        [OGS_NAS_BR_UNIT_1M]   = 1000000ULL,
-        [OGS_NAS_BR_UNIT_4M]   = 4000000ULL,
-        [OGS_NAS_BR_UNIT_16M]  = 16000000ULL,
-        [OGS_NAS_BR_UNIT_64M]  = 64000000ULL,
-        [OGS_NAS_BR_UNIT_256M] = 256000000ULL,
-        [OGS_NAS_BR_UNIT_1G]   = 1000000000ULL,
-        [OGS_NAS_BR_UNIT_4G]   = 4000000000ULL,
-        [OGS_NAS_BR_UNIT_16G]  = 16000000000ULL,
-        [OGS_NAS_BR_UNIT_64G]  = 64000000000ULL,
-        [OGS_NAS_BR_UNIT_256G] = 256000000000ULL,
-        [OGS_NAS_BR_UNIT_1T]   = 1000000000000ULL,
-        [OGS_NAS_BR_UNIT_4T]   = 4000000000000ULL,
-        [OGS_NAS_BR_UNIT_16T]  = 16000000000000ULL,
-        [OGS_NAS_BR_UNIT_64T]  = 64000000000000ULL,
-        [OGS_NAS_BR_UNIT_256T] = 256000000000000ULL,
-        [OGS_NAS_BR_UNIT_1P]   = 1000000000000000ULL,
-        [OGS_NAS_BR_UNIT_4P]   = 4000000000000000ULL,
-        [OGS_NAS_BR_UNIT_16P]  = 16000000000000000ULL,
-        [OGS_NAS_BR_UNIT_64P]  = 64000000000000000ULL,
-        [OGS_NAS_BR_UNIT_256P] = 256000000000000000ULL,
-    };
     uint64_t scale;
 
     ogs_assert(nas_bitrate);

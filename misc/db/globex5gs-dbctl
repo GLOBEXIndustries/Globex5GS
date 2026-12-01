@@ -24,7 +24,7 @@ display_help() {
     echo "   showall: shows the list of subscriber in the db"
     echo "   showpretty: shows the list of subscriber in the db in a pretty json tree format"
     echo "   showfiltered: shows {imsi key opc apn ip} information of subscriber"
-    echo "   ambr_speed {imsi dl_value dl_unit ul_value ul_unit}: Change AMBR speed from a specific user and the  unit values are \"[0=bps 1=Kbps 2=Mbps 3=Gbps 4=Tbps ]\""
+    echo "   ambr_speed {imsi dl_value dl_unit ul_value ul_unit [slice_index session_index]}: Change AMBR speed from a specific user and the  unit values are \"[0=bps 1=Kbps 2=Mbps 3=Gbps 4=Tbps ]\""
     echo "   subscriber_status {imsi subscriber_status_val={0,1} operator_determined_barring={0..8}}: Change TS 29.272 values for Subscriber-Status (7.3.29) and Operator-Determined-Barring (7.3.30)"
     echo "   lbo_roaming_allowed {imsi lbo_roaming_allowed={0,1}}: Change roaming type for a specific subscriber: 0 = LBO roaming (default), 1 = HR roaming"
     echo "   eir add imei {imei status}: adds a PEI (IMEI) to the database with default values"
@@ -834,42 +834,52 @@ if [ "$1" = "showfiltered" ]; then
 fi
 
 if [ "$1" = "ambr_speed" ]; then
-    if [ "$#" -eq 6 ]; then
-        IMSI=$2
-        DL_VALUE=$3
-        DL_UNIT=$4
-        UL_VALUE=$5
-        UL_UNIT=$6
-        mongosh --eval "db.subscribers.updateOne({\"imsi\": \"$IMSI\"},
-            {\$set: {
-                \"ambr\" : {
-                    \"downlink\" : {
-                        \"value\" : NumberInt($DL_VALUE),
-                        \"unit\"  : NumberInt($DL_UNIT)
-                    },
-                    \"uplink\" :{
-                        \"value\": NumberInt($UL_VALUE),
-                        \"unit\" : NumberInt($UL_UNIT)
-                    }
-                },
-                \"slice.0.session.0.ambr\": {
-                    \"downlink\" : {
-                        \"value\" : NumberInt($DL_VALUE),
-                        \"unit\"  : NumberInt($DL_UNIT)
-                    },
-                    \"uplink\" :{
-                        \"value\": NumberInt($UL_VALUE),
-                        \"unit\" : NumberInt($UL_UNIT)
-                    }
-                }
-                     }
-            });" $DB_URI
-
-
-        exit $?
+    if [ "$#" -ne 6 ] && [ "$#" -ne 8 ]; then
+        echo "Usage: globex5gs-dbctl ambr_speed IMSI DL_VALUE DL_UNIT UL_VALUE UL_UNIT [SLICE_INDEX SESSION_INDEX]" >&2
+        exit 1
     fi
-    echo "globex5gs-dbctl: incorrect number of args, format is \"globex5gs-dbctl ambr_speed imsi dl_value dl_unit ul_value ul_unit dl is for download and ul is for upload and the  unit values are[0=bps 1=Kbps 2=Mbps 3=Gbps 4=Tbps ] \""
-    exit 1
+
+    IMSI=$2
+    DL_VALUE=$3
+    DL_UNIT=$4
+    UL_VALUE=$5
+    UL_UNIT=$6
+    SLICE_INDEX=${7:-0}
+    SESSION_INDEX=${8:-0}
+
+    if ! [[ "$IMSI" =~ ^[0-9]{5,15}$ &&
+             "$DL_VALUE" =~ ^[0-9]{1,19}$ && "$UL_VALUE" =~ ^[0-9]{1,19}$ &&
+             "$DL_UNIT" =~ ^[0-4]$ && "$UL_UNIT" =~ ^[0-4]$ &&
+             "$SLICE_INDEX" =~ ^(0|[1-9][0-9]{0,2})$ &&
+             "$SESSION_INDEX" =~ ^(0|[1-9][0-9]{0,2})$ ]]; then
+        echo "AMBR requires a numeric IMSI, unsigned whole values, units 0 to 4, and valid indexes." >&2
+        exit 1
+    fi
+
+    mongosh --eval "
+        const limit = BigInt('9223372036854775807');
+        const scale = [1n, 1000n, 1000000n, 1000000000n, 1000000000000n];
+        if (BigInt('$DL_VALUE') * scale[$DL_UNIT] > limit ||
+            BigInt('$UL_VALUE') * scale[$UL_UNIT] > limit) {
+            print('AMBR exceeds the signed 64-bit bitrate range after unit conversion.');
+            quit(1);
+        }
+        const ambr = {
+            downlink: { value: NumberLong('$DL_VALUE'), unit: NumberInt($DL_UNIT) },
+            uplink: { value: NumberLong('$UL_VALUE'), unit: NumberInt($UL_UNIT) }
+        };
+        const session = 'slice.$SLICE_INDEX.session.$SESSION_INDEX';
+        const result = db.subscribers.updateOne(
+            { imsi: '$IMSI', [session]: { \$exists: true } },
+            { \$set: { ambr, [session + '.ambr']: ambr } }
+        );
+        if (result.matchedCount !== 1) {
+            print('Subscriber or selected session not found.');
+            quit(1);
+        }
+        printjson(result);
+    " "$DB_URI"
+    exit $?
 fi
 
 

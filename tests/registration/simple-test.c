@@ -21,10 +21,17 @@
 
 #define ENABLE_SMF_INITIATED_SESSION_RELEASE 0
 
+typedef struct {
+    const char *name;
+    uint8_t type;
+    int64_t ambr_bps;
+} registration_case_t;
+
 static void test1_func(abts_case *tc, void *data)
 {
     int rv;
-    const uint8_t pdu_session_type = *(const uint8_t *)data;
+    const registration_case_t *test = data;
+    const uint8_t pdu_session_type = test->type;
     const bool ipv4 = pdu_session_type != OGS_PDU_SESSION_TYPE_IPV6;
     const bool ipv6 = pdu_session_type != OGS_PDU_SESSION_TYPE_IPV4;
     ogs_socknode_t *ngap;
@@ -58,7 +65,7 @@ static void test1_func(abts_case *tc, void *data)
     mobile_identity_suci.home_network_pki_value = 0;
 
     ogs_snprintf(msin, sizeof(msin), "000020319%u",
-            (unsigned int)pdu_session_type);
+            test->ambr_bps ? 9u : (unsigned int)pdu_session_type);
     test_ue = test_ue_add_by_suci(&mobile_identity_suci, msin);
     ogs_assert(test_ue);
 
@@ -92,7 +99,7 @@ static void test1_func(abts_case *tc, void *data)
     testngap_recv(test_ue, recvbuf);
 
     /********** Insert Subscriber in Database */
-    doc = test_db_new_simple(test_ue);
+    doc = test_db_new_simple_with_ambr(test_ue, test->ambr_bps);
     ABTS_PTR_NOTNULL(tc, doc);
     ABTS_INT_EQUAL(tc, OGS_OK, test_db_insert_ue(test_ue, doc));
 
@@ -223,6 +230,14 @@ static void test1_func(abts_case *tc, void *data)
     ABTS_INT_EQUAL(tc,
             NGAP_ProcedureCode_id_PDUSessionResourceSetup,
             test_ue->ngap_procedure_code);
+    if (test->ambr_bps) {
+        ABTS_TRUE(tc, test_ue->ngap_ue_ambr.uplink == (uint64_t)test->ambr_bps);
+        ABTS_TRUE(tc, test_ue->ngap_ue_ambr.downlink == (uint64_t)test->ambr_bps);
+        ABTS_TRUE(tc, sess->ngap_session_ambr.uplink == (uint64_t)test->ambr_bps);
+        ABTS_TRUE(tc, sess->ngap_session_ambr.downlink == (uint64_t)test->ambr_bps);
+        ABTS_TRUE(tc, sess->nas_session_ambr.uplink == (uint64_t)test->ambr_bps);
+        ABTS_TRUE(tc, sess->nas_session_ambr.downlink == (uint64_t)test->ambr_bps);
+    }
 
     /* Send GTP-U ICMP Packet */
     qos_flow = test_qos_flow_find_by_qfi(sess, 1);
@@ -372,18 +387,16 @@ static void test1_func(abts_case *tc, void *data)
 abts_suite *test_simple(abts_suite *suite)
 {
     unsigned int i;
-    static struct {
-        const char *name;
-        uint8_t type;
-    } cases[] = {
-        { "simple-test", OGS_PDU_SESSION_TYPE_IPV4V6 },
-        { "simple-ipv4-test", OGS_PDU_SESSION_TYPE_IPV4 },
-        { "simple-ipv6-test", OGS_PDU_SESSION_TYPE_IPV6 },
+    static registration_case_t cases[] = {
+        { "simple-test", OGS_PDU_SESSION_TYPE_IPV4V6, 0 },
+        { "simple-ipv4-test", OGS_PDU_SESSION_TYPE_IPV4, 0 },
+        { "simple-ipv6-test", OGS_PDU_SESSION_TYPE_IPV6, 0 },
+        { "ambr-20gbps-test", OGS_PDU_SESSION_TYPE_IPV4V6, INT64_C(20000000000) },
     };
 
     for (i = 0; i < OGS_ARRAY_SIZE(cases); i++) {
         suite = abts_add_suite(suite, cases[i].name);
-        abts_run_test(suite, test1_func, &cases[i].type);
+        abts_run_test(suite, test1_func, &cases[i]);
     }
 
     return suite;

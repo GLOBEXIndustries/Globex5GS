@@ -459,8 +459,8 @@ uint8_t smf_s5c_handle_create_session_request(
          * Unsigned32 binary integer values in kbps (1000 bits per second).
          */
         ambr = req->aggregate_maximum_bit_rate.data;
-        sess->session.ambr.downlink = be32toh(ambr->downlink) * 1000;
-        sess->session.ambr.uplink = be32toh(ambr->uplink) * 1000;
+        sess->session.ambr.downlink = (uint64_t)be32toh(ambr->downlink) * 1000;
+        sess->session.ambr.uplink = (uint64_t)be32toh(ambr->uplink) * 1000;
     }
 
     /* ePCO */

@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const Schema = mongoose.Schema;
+const { bitrateDirection } = require('./bitrate');
 require('mongoose-long')(mongoose);
 
 const Subscriber = new Schema({
@@ -27,8 +28,8 @@ const Subscriber = new Schema({
   },
 
   ambr: {
-    downlink: { value: Number, unit: Number },
-    uplink: { value: Number, unit: Number }
+    downlink: bitrateDirection(),
+    uplink: bitrateDirection()
   },
 
   slice: [{
@@ -47,8 +48,8 @@ const Subscriber = new Schema({
         }
       },
       ambr: {
-        downlink: { value: Number, unit: Number },
-        uplink: { value: Number, unit: Number }
+        downlink: bitrateDirection(),
+        uplink: bitrateDirection()
       },
       ue: {
         ipv4: String,
@@ -71,12 +72,12 @@ const Subscriber = new Schema({
             pre_emption_vulnerability: Number,
           },
           mbr: {
-            downlink: { value: Number, unit: Number },
-            uplink: { value: Number, unit: Number }
+            downlink: bitrateDirection(),
+            uplink: bitrateDirection()
           },
           gbr: {
-            downlink: { value: Number, unit: Number },
-            uplink: { value: Number, unit: Number }
+            downlink: bitrateDirection(),
+            uplink: bitrateDirection()
           },
         },
       }],

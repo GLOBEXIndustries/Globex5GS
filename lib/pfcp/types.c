@@ -292,11 +292,19 @@ int16_t ogs_pfcp_build_bitrate(ogs_tlv_octet_t *octet,
      * the value of UL/DL MBR and GBR fields shall be rounded upwards.
      */
     target = (bitrate->uplink / 1000) + ((bitrate->uplink % 1000) ? 1 : 0);
+    if (target > OGS_PFCP_MAX_BITRATE_KBPS) {
+        ogs_warn("PFCP uplink bitrate exceeds the 40-bit field, capping");
+        target = OGS_PFCP_MAX_BITRATE_KBPS;
+    }
     ogs_uint64_to_buffer(target, 5,
             (unsigned char *)octet->data + size);
     size += 5;
 
     target = (bitrate->downlink / 1000) + ((bitrate->downlink % 1000) ? 1 : 0);
+    if (target > OGS_PFCP_MAX_BITRATE_KBPS) {
+        ogs_warn("PFCP downlink bitrate exceeds the 40-bit field, capping");
+        target = OGS_PFCP_MAX_BITRATE_KBPS;
+    }
     ogs_uint64_to_buffer(target, 5,
             (unsigned char *)octet->data + size);
     size += 5;

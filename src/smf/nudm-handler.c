@@ -176,10 +176,13 @@ bool smf_nudm_sdm_handle_get(smf_sess_t *sess, ogs_sbi_stream_t *stream,
                 continue;
             }
 
-            sess->session.ambr.uplink =
-                ogs_sbi_bitrate_from_string(sessionAmbr->uplink);
-            sess->session.ambr.downlink =
-                ogs_sbi_bitrate_from_string(sessionAmbr->downlink);
+            if (ogs_sbi_bitrate_parse(sessionAmbr->uplink,
+                    &sess->session.ambr.uplink) != OGS_OK ||
+                ogs_sbi_bitrate_parse(sessionAmbr->downlink,
+                    &sess->session.ambr.downlink) != OGS_OK) {
+                strerror = ogs_strdup("Invalid subscribed session-AMBR");
+                goto cleanup;
+            }
 
             _5gQoSProfile = dnnConfiguration->_5g_qos_profile;
             if (_5gQoSProfile) {

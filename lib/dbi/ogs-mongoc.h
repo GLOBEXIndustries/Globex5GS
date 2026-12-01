@@ -64,6 +64,7 @@ void ogs_dbi_final(void);
 
 int ogs_dbi_collection_watch_init(void);
 int ogs_dbi_poll_change_stream(void);
+int ogs_dbi_parse_bitrate(const bson_iter_t *document, ogs_bitrate_t *rate);
 
 #ifdef __cplusplus
 }

@@ -81,7 +81,9 @@ const schema = {
           "title": "",
           "properties": {
             "value": {
-              "type": "number",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": Number.MAX_SAFE_INTEGER,
               "title": "UE-AMBR Downlink*",
               "required": true,
             },
@@ -99,7 +101,9 @@ const schema = {
           "title": "",
           "properties": {
             "value": {
-              "type": "number",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": Number.MAX_SAFE_INTEGER,
               "title": "UE-AMBR Uplink*",
               "required": true,
             },
@@ -245,7 +249,9 @@ const schema = {
                       "title": "",
                       "properties": {
                         "value": {
-                          "type": "number",
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": Number.MAX_SAFE_INTEGER,
                           "title": "Session-AMBR Downlink*",
                           "default": 1,
                           "required": true,
@@ -264,7 +270,9 @@ const schema = {
                       "title": "",
                       "properties": {
                         "value": {
-                          "type": "number",
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": Number.MAX_SAFE_INTEGER,
                           "title": "Session-AMBR Uplink*",
                           "default": 1,
                           "required": true,
@@ -397,7 +405,9 @@ const schema = {
                                 "title": "",
                                 "properties": {
                                   "value": {
-                                    "type": "number",
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": Number.MAX_SAFE_INTEGER,
                                     "title": "MBR Downlink",
                                   },
                                   "unit": {
@@ -414,7 +424,9 @@ const schema = {
                                 "title": "",
                                 "properties": {
                                   "value": {
-                                    "type": "number",
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": Number.MAX_SAFE_INTEGER,
                                     "title": "MBR Uplink",
                                   },
                                   "unit": {
@@ -437,7 +449,9 @@ const schema = {
                                 "title": "",
                                 "properties": {
                                   "value": {
-                                    "type": "number",
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": Number.MAX_SAFE_INTEGER,
                                     "title": "GBR Downlink",
                                   },
                                   "unit": {
@@ -454,7 +468,9 @@ const schema = {
                                 "title": "",
                                 "properties": {
                                   "value": {
-                                    "type": "number",
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": Number.MAX_SAFE_INTEGER,
                                     "title": "GBR Uplink",
                                   },
                                   "unit": {

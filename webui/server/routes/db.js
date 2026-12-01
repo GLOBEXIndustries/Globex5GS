@@ -2,12 +2,25 @@ const express = require('express');
 const router = express.Router();
 
 const restify = require('express-restify-mongoose')
+const { checkBitrates } = require('../models/bitrate');
+
+const validateBitrates = (req, res, next) => {
+  try {
+    checkBitrates(req.body, req.method !== 'POST');
+  } catch (error) {
+    return res.status(400).json({ message: error.message });
+  }
+  next();
+};
 
 const Subscriber = require('../models/subscriber');
 restify.serve(router, Subscriber, {
   prefix: '',
   version: '',
-  idProperty: 'imsi'
+  idProperty: 'imsi',
+  preCreate: validateBitrates,
+  preUpdate: validateBitrates,
+  runValidators: true
 });
 
 const Eir = require('../models/eir');
@@ -16,7 +29,10 @@ restify.serve(router, Eir, { prefix: '', version: '' });
 const Profile = require('../models/profile');
 restify.serve(router, Profile, {
   prefix: '',
-  version: ''
+  version: '',
+  preCreate: validateBitrates,
+  preUpdate: validateBitrates,
+  runValidators: true
 });
 
 /*

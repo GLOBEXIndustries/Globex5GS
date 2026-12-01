@@ -1775,11 +1775,22 @@ int test_db_remove_ue(test_ue_t *test_ue)
     return rv;
 }
 
-bson_t *test_db_new_simple(test_ue_t *test_ue)
+bson_t *test_db_new_simple_with_ambr(test_ue_t *test_ue, int64_t bps)
 {
-    bson_t *doc = NULL;
+    bson_t *doc = NULL, *ambr = NULL;
 
     ogs_assert(test_ue);
+
+    if (bps) {
+        ambr = BCON_NEW(
+                "downlink", "{", "value", BCON_INT64(bps), "unit", BCON_INT32(0), "}",
+                "uplink", "{", "value", BCON_INT64(bps), "unit", BCON_INT32(0), "}");
+    } else {
+        ambr = BCON_NEW(
+                "downlink", "{", "value", BCON_INT32(1), "unit", BCON_INT32(3), "}",
+                "uplink", "{", "value", BCON_INT32(1), "unit", BCON_INT32(3), "}");
+    }
+    ogs_assert(ambr);
 
     doc = BCON_NEW(
             "imsi", BCON_UTF8(test_ue->imsi),
@@ -1787,32 +1798,14 @@ bson_t *test_db_new_simple(test_ue_t *test_ue)
                 BCON_UTF8(TEST_MSISDN),
                 BCON_UTF8(TEST_ADDITIONAL_MSISDN),
             "]",
-            "ambr", "{",
-                "downlink", "{",
-                    "value", BCON_INT32(1),
-                    "unit", BCON_INT32(3),
-                "}",
-                "uplink", "{",
-                    "value", BCON_INT32(1),
-                    "unit", BCON_INT32(3),
-                "}",
-            "}",
+            "ambr", BCON_DOCUMENT(ambr),
             "slice", "[", "{",
                 "sst", BCON_INT32(1),
                 "default_indicator", BCON_BOOL(true),
                 "session", "[", "{",
                     "name", BCON_UTF8("internet"),
                     "type", BCON_INT32(3),
-                    "ambr", "{",
-                        "downlink", "{",
-                            "value", BCON_INT32(1),
-                            "unit", BCON_INT32(3),
-                        "}",
-                        "uplink", "{",
-                            "value", BCON_INT32(1),
-                            "unit", BCON_INT32(3),
-                        "}",
-                    "}",
+                    "ambr", BCON_DOCUMENT(ambr),
 #if 0 /* For static-IP test */
                     "ue", "{", "ipv4", "1.1.1.1", "ipv6", "::1", "}",
                     "ue", "{", "ipv4", "1.1.1.1", "}",
@@ -1847,7 +1840,13 @@ bson_t *test_db_new_simple(test_ue_t *test_ue)
           );
     ogs_assert(doc);
 
+    bson_destroy(ambr);
     return doc;
+}
+
+bson_t *test_db_new_simple(test_ue_t *test_ue)
+{
+    return test_db_new_simple_with_ambr(test_ue, 0);
 }
 
 bson_t *test_db_new_qos_flow(test_ue_t *test_ue)

@@ -715,62 +715,89 @@ char *ogs_sbi_client_resolve(
     return result;
 }
 
+static const struct {
+    const char *name;
+    uint64_t scale;
+} bitrate_units[] = {
+    [OGS_SBI_BITRATE_BPS]  = { "bps", 1 },
+    [OGS_SBI_BITRATE_KBPS] = { "Kbps", 1000 },
+    [OGS_SBI_BITRATE_MBPS] = { "Mbps", 1000000 },
+    [OGS_SBI_BITRATE_GBPS] = { "Gbps", UINT64_C(1000000000) },
+    [OGS_SBI_BITRATE_TBPS] = { "Tbps", UINT64_C(1000000000000) },
+};
+
 char *ogs_sbi_bitrate_to_string(uint64_t bitrate, int unit)
 {
-    if (unit == OGS_SBI_BITRATE_KBPS) {
-        return ogs_msprintf("%lld Kbps",
-                (long long)bitrate / 1000);
-    } else if (unit == OGS_SBI_BITRATE_MBPS) {
-        return ogs_msprintf("%lld Mbps",
-                (long long)bitrate / 1000 / 1000);
-    } else if (unit == OGS_SBI_BITRATE_GBPS) {
-        return ogs_msprintf("%lld Gbps",
-                (long long)bitrate / 1000 / 1000 / 1000);
-    } else if (unit == OGS_SBI_BITRATE_TBPS) {
-        return ogs_msprintf("%lld Tbps",
-                (long long)bitrate / 1000 / 1000 / 1000 / 1000);
+    if (unit < OGS_SBI_BITRATE_BPS || unit > OGS_SBI_BITRATE_TBPS ||
+            bitrate % bitrate_units[unit].scale != 0)
+        unit = OGS_SBI_BITRATE_BPS;
+
+    return ogs_msprintf("%llu %s",
+            (unsigned long long)(bitrate / bitrate_units[unit].scale),
+            bitrate_units[unit].name);
+}
+
+int ogs_sbi_bitrate_parse(const char *str, uint64_t *bitrate)
+{
+    const char *cursor = str, *fraction = NULL, *fraction_end = NULL;
+    uint64_t integer = 0, fractional_bps = 0, scale, remainder_scale;
+    int unit = OGS_SBI_BITRATE_BPS;
+
+    ogs_assert(bitrate);
+    if (!cursor || *cursor < '0' || *cursor > '9')
+        return OGS_ERROR;
+
+    while (*cursor >= '0' && *cursor <= '9') {
+        unsigned digit = *cursor++ - '0';
+
+        if (integer > (UINT64_MAX - digit) / 10)
+            return OGS_ERROR;
+        integer = integer * 10 + digit;
     }
 
-    return ogs_msprintf("%lld bps", (long long)bitrate);
+    if (*cursor == '.') {
+        fraction = ++cursor;
+        while (*cursor >= '0' && *cursor <= '9')
+            cursor++;
+        fraction_end = cursor;
+        if (fraction == fraction_end)
+            return OGS_ERROR;
+    }
+
+    /* Retain the old interpretation of unitless input as bps. */
+    if (*cursor != '\0') {
+        if (*cursor++ != ' ')
+            return OGS_ERROR;
+        for (unit = OGS_SBI_BITRATE_BPS;
+                unit <= OGS_SBI_BITRATE_TBPS; unit++) {
+            if (strcmp(cursor, bitrate_units[unit].name) == 0)
+                break;
+        }
+        if (unit > OGS_SBI_BITRATE_TBPS)
+            return OGS_ERROR;
+    }
+
+    scale = remainder_scale = bitrate_units[unit].scale;
+    while (fraction && fraction < fraction_end && remainder_scale > 1) {
+        remainder_scale /= 10;
+        fractional_bps += (*fraction++ - '0') * remainder_scale;
+    }
+
+    if (integer > (UINT64_MAX - fractional_bps) / scale)
+        return OGS_ERROR;
+    *bitrate = integer * scale + fractional_bps;
+    return OGS_OK;
 }
 
 uint64_t ogs_sbi_bitrate_from_string(const char *str)
 {
-    const char *unit = NULL;
-    double bitrate = 0;
-    ogs_assert(str);
-    uint64_t mul = 1;
+    uint64_t bitrate;
 
-    unit = strrchr(str, ' ');
-    bitrate = atof(str);
-
-    if (!unit) {
-        ogs_error("No Unit [%s]", str);
-        return bitrate;
+    if (ogs_sbi_bitrate_parse(str, &bitrate) != OGS_OK) {
+        ogs_error("Invalid SBI bitrate");
+        return 0;
     }
-
-    SWITCH(unit+1)
-    CASE("Kbps")
-        mul = 1000ul;
-        break;
-    CASE("Mbps")
-        mul = 1000ul * 1000ul;
-        break;
-    CASE("Gbps")
-        mul = 1000ul * 1000ul * 1000ul;
-        break;
-    CASE("Tbps")
-        mul = 1000ul * 1000ul * 1000ul * 1000ul;
-        break;
-    DEFAULT
-    END
-
-    if (bitrate >= (INT64_MAX / mul))
-        return INT64_MAX;
-    else
-        bitrate *= mul;
-
-    return (uint64_t) bitrate;
+    return bitrate;
 }
 
 #define MAX_TIMESTR_LEN 128

@@ -214,8 +214,8 @@ uint8_t smf_gn_handle_create_pdp_context_request(
     sess->session.qos.arp.pre_emption_capability = 0; /* ignored as per 3GPP TS 23.401 Annex E */
     sess->session.qos.arp.pre_emption_vulnerability = 0; /* ignored as per 3GPP TS 23.401 Annex E */
     if (qos_pdec->data_octet6_to_13_present) {
-        sess->session.ambr.downlink = qos_pdec->dec_mbr_kbps_dl * 1000;
-        sess->session.ambr.uplink = qos_pdec->dec_mbr_kbps_ul * 1000;
+        sess->session.ambr.downlink = (uint64_t)qos_pdec->dec_mbr_kbps_dl * 1000;
+        sess->session.ambr.uplink = (uint64_t)qos_pdec->dec_mbr_kbps_ul * 1000;
     }
 
     /* APN-AMBR, 7.7.98 */
@@ -226,8 +226,8 @@ uint8_t smf_gn_handle_create_pdp_context_request(
         sess->gtp.v1.peer_supports_apn_ambr = true;
         if (req->apn_ambr.len >= sizeof(ogs_gtp1_apn_ambr_t)) {
             ogs_gtp1_apn_ambr_t *ambr = req->apn_ambr.data;
-            sess->session.ambr.uplink = be32toh(ambr->uplink) * 1000;
-            sess->session.ambr.downlink = be32toh(ambr->downlink) * 1000;
+            sess->session.ambr.uplink = (uint64_t)be32toh(ambr->uplink) * 1000;
+            sess->session.ambr.downlink = (uint64_t)be32toh(ambr->downlink) * 1000;
         }
     }
 
@@ -500,8 +500,8 @@ void smf_gn_handle_update_pdp_context_request(
     sess->session.qos.arp.pre_emption_capability = 0; /* ignored as per 3GPP TS 23.401 Annex E */
     sess->session.qos.arp.pre_emption_vulnerability = 0; /* ignored as per 3GPP TS 23.401 Annex E */
     if (qos_pdec->data_octet6_to_13_present) {
-        sess->session.ambr.downlink = qos_pdec->dec_mbr_kbps_dl * 1000;
-        sess->session.ambr.uplink = qos_pdec->dec_mbr_kbps_ul * 1000;
+        sess->session.ambr.downlink = (uint64_t)qos_pdec->dec_mbr_kbps_dl * 1000;
+        sess->session.ambr.uplink = (uint64_t)qos_pdec->dec_mbr_kbps_ul * 1000;
     }
 
     /* APN-AMBR, 7.7.98 */
@@ -512,8 +512,8 @@ void smf_gn_handle_update_pdp_context_request(
         sess->gtp.v1.peer_supports_apn_ambr = true;
         if (req->apn_ambr.len >= sizeof(ogs_gtp1_apn_ambr_t)) {
             ogs_gtp1_apn_ambr_t *ambr = req->apn_ambr.data;
-            sess->session.ambr.uplink = be32toh(ambr->uplink) * 1000;
-            sess->session.ambr.downlink = be32toh(ambr->downlink) * 1000;
+            sess->session.ambr.uplink = (uint64_t)be32toh(ambr->uplink) * 1000;
+            sess->session.ambr.downlink = (uint64_t)be32toh(ambr->downlink) * 1000;
         }
     }
 

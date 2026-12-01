@@ -28,6 +28,11 @@ void testgsm_handle_pdu_session_establishment_accept(test_sess_t *sess,
     ogs_assert(sess);
     ogs_assert(pdu_session_establishment_accept);
 
+    sess->nas_session_ambr.uplink = ogs_nas_bitrate_to_uint64(
+            &pdu_session_establishment_accept->session_ambr.uplink);
+    sess->nas_session_ambr.downlink = ogs_nas_bitrate_to_uint64(
+            &pdu_session_establishment_accept->session_ambr.downlink);
+
     OGS_NAS_CLEAR_DATA(&sess->network_pco);
     if (pdu_session_establishment_accept->presencemask &
             OGS_NAS_5GS_PDU_SESSION_ESTABLISHMENT_ACCEPT_EXTENDED_PROTOCOL_CONFIGURATION_OPTIONS_PRESENT)

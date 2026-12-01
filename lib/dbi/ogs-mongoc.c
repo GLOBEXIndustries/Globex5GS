@@ -19,6 +19,91 @@
 
 #include "ogs-dbi.h"
 
+static bool read_bitrate_integer(const bson_iter_t *field, int64_t *integer)
+{
+    if (BSON_ITER_HOLDS_INT32(field))
+        *integer = bson_iter_int32(field);
+    else if (BSON_ITER_HOLDS_INT64(field))
+        *integer = bson_iter_int64(field);
+    else if (BSON_ITER_HOLDS_DOUBLE(field)) {
+        /* Older WebUI versions serialized large JS integers as BSON double. */
+        double value = bson_iter_double(field);
+        uint64_t bits;
+
+        /* libbson's double is binary64. Reject non-finite inputs even when
+         * this library is compiled with -ffast-math. */
+        memcpy(&bits, &value, sizeof(bits));
+        if ((bits & UINT64_C(0x7ff0000000000000)) ==
+                UINT64_C(0x7ff0000000000000) ||
+                value < 0 || value > 9007199254740991.0)
+            return false;
+        *integer = (int64_t)value;
+        if (value > (double)*integer)
+            return false;
+    } else {
+        return false;
+    }
+
+    return *integer >= 0;
+}
+
+int ogs_dbi_parse_bitrate(const bson_iter_t *document, ogs_bitrate_t *rate)
+{
+    static const uint64_t scale[] = {
+        1, 1000, 1000000, UINT64_C(1000000000), UINT64_C(1000000000000)
+    };
+    bson_iter_t direction, field;
+    ogs_bitrate_t parsed;
+
+    ogs_assert(document);
+    ogs_assert(rate);
+
+    if (!BSON_ITER_HOLDS_DOCUMENT(document) ||
+            !bson_iter_recurse(document, &direction))
+        goto invalid;
+
+    parsed = *rate;
+    while (bson_iter_next(&direction)) {
+        const char *key = bson_iter_key(&direction);
+        uint64_t *target;
+        int64_t value = 0, unit = 0;
+
+        if (strcmp(key, OGS_DOWNLINK_STRING) == 0)
+            target = &parsed.downlink;
+        else if (strcmp(key, OGS_UPLINK_STRING) == 0)
+            target = &parsed.uplink;
+        else
+            continue;
+
+        if (!BSON_ITER_HOLDS_DOCUMENT(&direction) ||
+                !bson_iter_recurse(&direction, &field))
+            goto invalid;
+
+        while (bson_iter_next(&field)) {
+            key = bson_iter_key(&field);
+            if (strcmp(key, OGS_VALUE_STRING) == 0) {
+                if (!read_bitrate_integer(&field, &value))
+                    goto invalid;
+            } else if (strcmp(key, OGS_UNIT_STRING) == 0) {
+                if (!read_bitrate_integer(&field, &unit) ||
+                        unit >= (int64_t)OGS_ARRAY_SIZE(scale))
+                    goto invalid;
+            }
+        }
+
+        if ((uint64_t)value > INT64_MAX / scale[unit])
+            goto invalid;
+        *target = (uint64_t)value * scale[unit];
+    }
+
+    *rate = parsed;
+    return OGS_OK;
+
+invalid:
+    ogs_error("Invalid BSON bitrate value or unit");
+    return OGS_ERROR;
+}
+
 int __ogs_dbi_domain;
 
 static ogs_mongoc_t self;

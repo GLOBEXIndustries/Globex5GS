@@ -45,6 +45,16 @@ static int amf_nudm_sdm_handle_provisioned_internal(
                 recvmsg->AccessAndMobilitySubscriptionData->rat_restrictions;
 
             OpenAPI_lnode_t *node = NULL;
+            ogs_bitrate_t ue_ambr = { 0 };
+
+            if (SubscribedUeAmbr &&
+                (ogs_sbi_bitrate_parse(SubscribedUeAmbr->uplink,
+                    &ue_ambr.uplink) != OGS_OK ||
+                 ogs_sbi_bitrate_parse(SubscribedUeAmbr->downlink,
+                    &ue_ambr.downlink) != OGS_OK)) {
+                ogs_error("Invalid subscribed UE-AMBR");
+                return OGS_ERROR;
+            }
 
             /* Clear MSISDN */
             for (i = 0; i < amf_ue->num_of_msisdn; i++) {
@@ -95,16 +105,7 @@ static int amf_nudm_sdm_handle_provisioned_internal(
                 }
             }
 
-            /* Clear Subscribed-UE-AMBR */
-            amf_ue->ue_ambr.uplink = 0;
-            amf_ue->ue_ambr.downlink = 0;
-
-            if (SubscribedUeAmbr) {
-                amf_ue->ue_ambr.uplink =
-                    ogs_sbi_bitrate_from_string(SubscribedUeAmbr->uplink);
-                amf_ue->ue_ambr.downlink =
-                    ogs_sbi_bitrate_from_string(SubscribedUeAmbr->downlink);
-            }
+            amf_ue->ue_ambr = ue_ambr;
 
             if (NSSAI) {
                 OpenAPI_list_t *DefaultSingleNssaiList = NULL;

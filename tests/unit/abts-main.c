@@ -25,6 +25,7 @@ extern int __ogs_ngap_domain;
 extern int __ogs_nas_domain;
 extern int __ogs_gtp_domain;
 extern int __ogs_sbi_domain;
+extern int __ogs_dbi_domain;
 extern int __ogs_app_domain;
 extern int __ogs_diam_domain;
 extern int __ogs_pfcp_domain;
@@ -62,6 +63,7 @@ abts_suite *test_amf_supi(abts_suite *suite);
 abts_suite *test_eir_config(abts_suite *suite);
 abts_suite *test_ipfw(abts_suite *suite);
 abts_suite *test_pfcp_rule(abts_suite *suite);
+abts_suite *test_bitrate(abts_suite *suite);
 
 const struct testlist {
     abts_suite *(*func)(abts_suite *suite);
@@ -91,6 +93,7 @@ const struct testlist {
     {test_eir_config},
     {test_ipfw},
     {test_pfcp_rule},
+    {test_bitrate},
     {NULL},
 };
 
@@ -149,6 +152,7 @@ int main(int argc, const char *const argv[])
     ogs_log_install_domain(&__ogs_nas_domain, "nas", OGS_LOG_ERROR);
     ogs_log_install_domain(&__ogs_gtp_domain, "gtp", OGS_LOG_ERROR);
     ogs_log_install_domain(&__ogs_sbi_domain, "sbi", OGS_LOG_ERROR);
+    ogs_log_install_domain(&__ogs_dbi_domain, "dbi", OGS_LOG_ERROR);
     ogs_log_install_domain(&__ogs_app_domain, "app", OGS_LOG_ERROR);
     ogs_log_install_domain(&__ogs_diam_domain, "diam", OGS_LOG_ERROR);
     ogs_log_install_domain(&__ogs_pfcp_domain, "pfcp", OGS_LOG_ERROR);

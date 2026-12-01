@@ -526,12 +526,18 @@ bool smf_npcf_smpolicycontrol_handle_create(
             AuthSessAmbr = SessionRule->auth_sess_ambr;
             if (AuthSessAmbr && trigger_results[
                 OpenAPI_policy_control_request_trigger_SE_AMBR_CH] == true) {
-                if (AuthSessAmbr->uplink)
-                    sess->session.ambr.uplink =
-                        ogs_sbi_bitrate_from_string(AuthSessAmbr->uplink);
-                if (AuthSessAmbr->downlink)
-                    sess->session.ambr.downlink =
-                        ogs_sbi_bitrate_from_string(AuthSessAmbr->downlink);
+                ogs_bitrate_t authorized = sess->session.ambr;
+
+                if ((AuthSessAmbr->uplink &&
+                     ogs_sbi_bitrate_parse(AuthSessAmbr->uplink,
+                        &authorized.uplink) != OGS_OK) ||
+                    (AuthSessAmbr->downlink &&
+                     ogs_sbi_bitrate_parse(AuthSessAmbr->downlink,
+                        &authorized.downlink) != OGS_OK)) {
+                    ogs_error("Invalid authorized session-AMBR");
+                    return false;
+                }
+                sess->session.ambr = authorized;
             }
 
             AuthDefQos = SessionRule->auth_def_qos;

@@ -277,8 +277,8 @@ static mme_sess_t *mme_ue_session_from_gtp1_pdp_ctx(mme_ue_t *mme_ue, const ogs_
     ogs_sess->qos.arp.pre_emption_capability = 0; /* operator policy, hardcoded, 3GPP TS 23.401 Annex E */
     ogs_sess->qos.arp.pre_emption_vulnerability = 1; /* operator policy, hardcoded, 3GPP TS 23.401 Annex E */
     if (qos_pdec->data_octet6_to_13_present) {
-        ogs_sess->ambr.downlink = qos_pdec->dec_mbr_kbps_dl * 1000;
-        ogs_sess->ambr.uplink = qos_pdec->dec_mbr_kbps_ul * 1000;
+        ogs_sess->ambr.downlink = (uint64_t)qos_pdec->dec_mbr_kbps_dl * 1000;
+        ogs_sess->ambr.uplink = (uint64_t)qos_pdec->dec_mbr_kbps_ul * 1000;
     }
 
     sess = mme_sess_find_by_pti(mme_ue, pti);

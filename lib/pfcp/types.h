@@ -920,6 +920,7 @@ int16_t ogs_pfcp_parse_sdf_filter(
  */
 
 #define OGS_PFCP_BITRATE_LEN 10
+#define OGS_PFCP_MAX_BITRATE_KBPS UINT64_C(0xffffffffff)
 typedef struct ogs_pfcp_bitrate_s {
     uint64_t    uplink;
     uint64_t    downlink;

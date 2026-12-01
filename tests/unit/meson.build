@@ -42,6 +42,7 @@ testunit_unit_sources = files('''
     eir-config-test.c
     ipfw-test.c
     pfcp-rule-test.c
+    bitrate-test.c
 '''.split())
 
 testunit_unit_exe = executable('unit',
@@ -56,6 +57,7 @@ testunit_unit_exe = executable('unit',
                     libsbi_dep,
                     libipfw_dep,
                     libpfcp_dep,
+                    libdbi_dep,
                     libnrf_dep,
                     libmme_dep,
                     libamf_dep])

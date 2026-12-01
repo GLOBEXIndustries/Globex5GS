@@ -31,7 +31,7 @@ int ogs_dbi_session_data(
     const bson_t *document;
     bson_iter_t iter;
     bson_iter_t child1_iter, child2_iter, child3_iter, child4_iter, child5_iter;
-    bson_iter_t child6_iter, child7_iter, child8_iter, child9_iter;
+    bson_iter_t child6_iter, child7_iter, child8_iter;
     const char *utf8 = NULL;
     uint32_t length = 0;
     bool found = false;
@@ -203,54 +203,10 @@ done:
                     }
                 }
             }
-        } else if (!strcmp(child4_key, OGS_AMBR_STRING) &&
-            BSON_ITER_HOLDS_DOCUMENT(&child4_iter)) {
-            bson_iter_recurse(&child4_iter, &child5_iter);
-            while (bson_iter_next(&child5_iter)) {
-                const char *child5_key = bson_iter_key(&child5_iter);
-                if (!strcmp(child5_key, OGS_DOWNLINK_STRING) &&
-                        BSON_ITER_HOLDS_DOCUMENT(&child5_iter)) {
-                    uint8_t unit = 0;
-                    int n;
-
-                    bson_iter_recurse(&child5_iter, &child6_iter);
-                    while (bson_iter_next(&child6_iter)) {
-                        const char *child6_key = bson_iter_key(&child6_iter);
-                        if (!strcmp(child6_key, OGS_VALUE_STRING) &&
-                            BSON_ITER_HOLDS_INT32(&child6_iter)) {
-                            session->ambr.downlink =
-                                bson_iter_int32(&child6_iter);
-                        } else if (!strcmp(child6_key, OGS_UNIT_STRING) &&
-                            BSON_ITER_HOLDS_INT32(&child6_iter)) {
-                            unit = bson_iter_int32(&child6_iter);
-                        }
-                    }
-
-                    for (n = 0; n < unit; n++)
-                        session->ambr.downlink *= 1000;
-                } else if (!strcmp(child5_key, OGS_UPLINK_STRING) &&
-                        BSON_ITER_HOLDS_DOCUMENT(&child5_iter)) {
-                    uint8_t unit = 0;
-                    int n;
-
-                    bson_iter_recurse(&child5_iter, &child6_iter);
-                    while (bson_iter_next(&child6_iter)) {
-                        const char *child6_key = bson_iter_key(&child6_iter);
-                        if (!strcmp(child6_key, OGS_VALUE_STRING) &&
-                            BSON_ITER_HOLDS_INT32(&child6_iter)) {
-                            session->ambr.uplink =
-                                bson_iter_int32(&child6_iter);
-                        } else if (!strcmp(child6_key, OGS_UNIT_STRING) &&
-                            BSON_ITER_HOLDS_INT32(&child6_iter)) {
-                            unit = bson_iter_int32(&child6_iter);
-                        }
-                    }
-
-                    for (n = 0; n < unit; n++)
-                        session->ambr.uplink *= 1000;
-                }
-
-            }
+        } else if (!strcmp(child4_key, OGS_AMBR_STRING)) {
+            if (ogs_dbi_parse_bitrate(&child4_iter,
+                        &session->ambr) != OGS_OK)
+                rv = OGS_ERROR;
         } else if (!strcmp(child4_key, OGS_IPV4_FRAMED_ROUTES_STRING) &&
             BSON_ITER_HOLDS_ARRAY(&child4_iter)) {
             int i = 0;
@@ -367,144 +323,14 @@ done:
                                             bson_iter_int32(&child8_iter);
                                     }
                                 }
-                            } else if (!strcmp(child7_key, OGS_MBR_STRING) &&
-                                BSON_ITER_HOLDS_DOCUMENT(&child7_iter)) {
-                                bson_iter_recurse(&child7_iter, &child8_iter);
-                                while (bson_iter_next(&child8_iter)) {
-                                    const char *child8_key =
-                                        bson_iter_key(&child8_iter);
-                                    if (!strcmp(child8_key,
-                                                OGS_DOWNLINK_STRING) &&
-                                        BSON_ITER_HOLDS_DOCUMENT(
-                                            &child8_iter)) {
-                                        uint8_t unit = 0;
-                                        int n;
-
-                                        bson_iter_recurse(
-                                                &child8_iter, &child9_iter);
-                                        while (bson_iter_next(&child9_iter)) {
-                                            const char *child9_key =
-                                                bson_iter_key(&child9_iter);
-                                            if (!strcmp(child9_key,
-                                                        OGS_VALUE_STRING) &&
-                                                BSON_ITER_HOLDS_INT32(
-                                                    &child9_iter)) {
-                                                pcc_rule->qos.mbr.downlink =
-                                                    bson_iter_int32(
-                                                            &child9_iter);
-                                            } else if (!strcmp(child9_key,
-                                                        OGS_UNIT_STRING) &&
-                                                BSON_ITER_HOLDS_INT32(
-                                                    &child9_iter)) {
-                                                unit = bson_iter_int32(
-                                                        &child9_iter);
-                                            }
-                                        }
-
-                                        for (n = 0; n < unit; n++)
-                                            pcc_rule->qos.mbr.downlink *= 1000;
-
-                                    } else if (!strcmp(child8_key,
-                                                OGS_UPLINK_STRING) &&
-                                        BSON_ITER_HOLDS_DOCUMENT(
-                                            &child8_iter)) {
-                                        uint8_t unit = 0;
-                                        int n;
-
-                                        bson_iter_recurse(
-                                                &child8_iter, &child9_iter);
-                                        while (bson_iter_next(&child9_iter)) {
-                                            const char *child9_key =
-                                                bson_iter_key(&child9_iter);
-                                            if (!strcmp(child9_key,
-                                                        OGS_VALUE_STRING) &&
-                                                BSON_ITER_HOLDS_INT32(
-                                                    &child9_iter)) {
-                                                pcc_rule->qos.mbr.uplink =
-                                                    bson_iter_int32(
-                                                            &child9_iter);
-                                            } else if (!strcmp(child9_key,
-                                                        OGS_UNIT_STRING) &&
-                                                BSON_ITER_HOLDS_INT32(
-                                                    &child9_iter)) {
-                                                unit = bson_iter_int32(
-                                                        &child9_iter);
-                                            }
-                                        }
-
-                                        for (n = 0; n < unit; n++)
-                                            pcc_rule->qos.mbr.uplink *= 1000;
-                                    }
-                                }
-                            } else if (!strcmp(child7_key, OGS_GBR_STRING) &&
-                                BSON_ITER_HOLDS_DOCUMENT(&child7_iter)) {
-                                bson_iter_recurse(&child7_iter, &child8_iter);
-                                while (bson_iter_next(&child8_iter)) {
-                                    const char *child8_key =
-                                        bson_iter_key(&child8_iter);
-                                    if (!strcmp(child8_key,
-                                                OGS_DOWNLINK_STRING) &&
-                                        BSON_ITER_HOLDS_DOCUMENT(
-                                            &child8_iter)) {
-                                        uint8_t unit = 0;
-                                        int n;
-
-                                        bson_iter_recurse(
-                                                &child8_iter, &child9_iter);
-                                        while (bson_iter_next(&child9_iter)) {
-                                            const char *child9_key =
-                                                bson_iter_key(&child9_iter);
-                                            if (!strcmp(child9_key,
-                                                        OGS_VALUE_STRING) &&
-                                                BSON_ITER_HOLDS_INT32(
-                                                    &child9_iter)) {
-                                                pcc_rule->qos.gbr.downlink =
-                                                    bson_iter_int32(
-                                                            &child9_iter);
-                                            } else if (!strcmp(child9_key,
-                                                        OGS_UNIT_STRING) &&
-                                                BSON_ITER_HOLDS_INT32(
-                                                    &child9_iter)) {
-                                                unit = bson_iter_int32(
-                                                        &child9_iter);
-                                            }
-                                        }
-
-                                        for (n = 0; n < unit; n++)
-                                            pcc_rule->qos.gbr.downlink *= 1000;
-
-                                    } else if (!strcmp(child8_key,
-                                                OGS_UPLINK_STRING) &&
-                                        BSON_ITER_HOLDS_DOCUMENT(
-                                            &child8_iter)) {
-                                        uint8_t unit = 0;
-                                        int n;
-
-                                        bson_iter_recurse(
-                                                &child8_iter, &child9_iter);
-                                        while (bson_iter_next(&child9_iter)) {
-                                            const char *child9_key =
-                                                bson_iter_key(&child9_iter);
-                                            if (!strcmp(child9_key,
-                                                        OGS_VALUE_STRING) &&
-                                                BSON_ITER_HOLDS_INT32(
-                                                    &child9_iter)) {
-                                                pcc_rule->qos.gbr.uplink =
-                                                    bson_iter_int32(
-                                                            &child9_iter);
-                                            } else if (!strcmp(child9_key,
-                                                        OGS_UNIT_STRING) &&
-                                                BSON_ITER_HOLDS_INT32(
-                                                    &child9_iter)) {
-                                                unit = bson_iter_int32(
-                                                        &child9_iter);
-                                            }
-                                        }
-
-                                        for (n = 0; n < unit; n++)
-                                            pcc_rule->qos.gbr.uplink *= 1000;
-                                    }
-                                }
+                            } else if (!strcmp(child7_key, OGS_MBR_STRING)) {
+                                if (ogs_dbi_parse_bitrate(&child7_iter,
+                                            &pcc_rule->qos.mbr) != OGS_OK)
+                                    rv = OGS_ERROR;
+                            } else if (!strcmp(child7_key, OGS_GBR_STRING)) {
+                                if (ogs_dbi_parse_bitrate(&child7_iter,
+                                            &pcc_rule->qos.gbr) != OGS_OK)
+                                    rv = OGS_ERROR;
                             }
                         }
                     } else if (!strcmp(child6_key, OGS_FLOW_STRING) &&

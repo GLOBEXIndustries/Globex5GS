@@ -25,6 +25,20 @@
 #include "S1AP_E-RABSubjecttoDataForwardingList.h"
 #include "S1AP_E-RABToBeSetupListHOReq.h"
 
+/* TS 36.413 defines S1AP BitRate as an integer from 0 to 10 Gbps. */
+static void encode_ue_ambr(S1AP_UEAggregateMaximumBitrate_t *target,
+        const ogs_bitrate_t *ambr)
+{
+    const uint64_t maximum = UINT64_C(10000000000);
+
+    if (ambr->uplink > maximum || ambr->downlink > maximum)
+        ogs_warn("UE-AMBR exceeds the S1AP maximum, capping at 10 Gbps");
+    asn_uint642INTEGER(&target->uEaggregateMaximumBitRateUL,
+            ogs_min(ambr->uplink, maximum));
+    asn_uint642INTEGER(&target->uEaggregateMaximumBitRateDL,
+            ogs_min(ambr->downlink, maximum));
+}
+
 ogs_pkbuf_t *s1ap_build_setup_rsp(void)
 {
     int i, j;
@@ -646,12 +660,7 @@ ogs_pkbuf_t *s1ap_build_initial_context_setup_request(
     ogs_debug("    AMBR[DL:%lld,UL:%lld]",
         (long long)mme_ue->ambr.downlink, (long long)mme_ue->ambr.uplink);
 
-    asn_uint642INTEGER(
-            &UEAggregateMaximumBitrate->uEaggregateMaximumBitRateUL,
-            mme_ue->ambr.uplink);
-    asn_uint642INTEGER(
-            &UEAggregateMaximumBitrate->uEaggregateMaximumBitRateDL,
-            mme_ue->ambr.downlink);
+    encode_ue_ambr(UEAggregateMaximumBitrate, &mme_ue->ambr);
 
     S1AP_E_RABToBeSetupItemCtxtSUReqIEs_t *item = NULL;
     S1AP_E_RABToBeSetupItemCtxtSUReq_t *e_rab = NULL;
@@ -1752,12 +1761,7 @@ ogs_pkbuf_t *s1ap_build_e_rab_release_command(
     *ENB_UE_S1AP_ID = enb_ue->enb_ue_s1ap_id;
 
     if (UEAggregateMaximumBitrate) {
-        asn_uint642INTEGER(
-                &UEAggregateMaximumBitrate->uEaggregateMaximumBitRateUL,
-                mme_ue->ambr.uplink);
-        asn_uint642INTEGER(
-                &UEAggregateMaximumBitrate->uEaggregateMaximumBitRateDL,
-                mme_ue->ambr.downlink);
+        encode_ue_ambr(UEAggregateMaximumBitrate, &mme_ue->ambr);
     }
 
     item = CALLOC(1, sizeof(*item));
@@ -2928,12 +2932,7 @@ ogs_pkbuf_t *s1ap_build_handover_request(
     Cause->present = cause->present;
     Cause->choice.radioNetwork = cause->choice.radioNetwork;
 
-    asn_uint642INTEGER(
-            &UEAggregateMaximumBitrate->uEaggregateMaximumBitRateUL,
-            mme_ue->ambr.uplink);
-    asn_uint642INTEGER(
-            &UEAggregateMaximumBitrate->uEaggregateMaximumBitRateDL,
-            mme_ue->ambr.downlink);
+    encode_ue_ambr(UEAggregateMaximumBitrate, &mme_ue->ambr);
 
     ogs_list_for_each(&mme_ue->sess_list, sess) {
         ogs_list_for_each(&sess->bearer_list, bearer) {

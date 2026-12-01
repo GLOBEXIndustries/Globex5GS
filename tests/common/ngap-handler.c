@@ -19,6 +19,16 @@
 
 #include "test-common.h"
 
+static void parse_ue_ambr(test_ue_t *test_ue,
+        const NGAP_UEAggregateMaximumBitRate_t *ambr)
+{
+    ogs_assert(ambr);
+    ogs_expect(asn_INTEGER2uint64(&ambr->uEAggregateMaximumBitRateUL,
+                &test_ue->ngap_ue_ambr.uplink) == 0);
+    ogs_expect(asn_INTEGER2uint64(&ambr->uEAggregateMaximumBitRateDL,
+                &test_ue->ngap_ue_ambr.downlink) == 0);
+}
+
 void testngap_handle_ng_setup_response(
         test_ue_t *test_ue, ogs_ngap_message_t *message)
 {
@@ -107,6 +117,9 @@ void testngap_handle_downlink_nas_transport(
         case NGAP_ProtocolIE_ID_id_NAS_PDU:
             NAS_PDU = ie->value.choice.NAS_PDU;
             break;
+        case NGAP_ProtocolIE_ID_id_UEAggregateMaximumBitRate:
+            parse_ue_ambr(test_ue, ie->value.choice.UEAggregateMaximumBitRate);
+            break;
         default:
             break;
         }
@@ -169,6 +182,9 @@ void testngap_handle_initial_context_setup_request(
             break;
         case NGAP_ProtocolIE_ID_id_RAN_UE_NGAP_ID:
             RAN_UE_NGAP_ID = ie->value.choice.RAN_UE_NGAP_ID;
+            break;
+        case NGAP_ProtocolIE_ID_id_UEAggregateMaximumBitRate:
+            parse_ue_ambr(test_ue, ie->value.choice.UEAggregateMaximumBitRate);
             break;
         case NGAP_ProtocolIE_ID_id_PDUSessionResourceSetupListCxtReq:
             PDUSessionList = ie->value.choice.PDUSessionResourceSetupListCxtReq;
@@ -358,6 +374,9 @@ void testngap_handle_pdu_session_resource_setup_request(
         case NGAP_ProtocolIE_ID_id_PDUSessionResourceSetupListSUReq:
             PDUSessionList = ie->value.choice.PDUSessionResourceSetupListSUReq;
             break;
+        case NGAP_ProtocolIE_ID_id_UEAggregateMaximumBitRate:
+            parse_ue_ambr(test_ue, ie->value.choice.UEAggregateMaximumBitRate);
+            break;
         default:
             break;
         }
@@ -399,6 +418,15 @@ void testngap_handle_pdu_session_resource_setup_request(
             for (k = 0; k < OGS_ASN_LIST_COUNT(n2sm_message.protocolIEs); k++) {
                 ie2 = OGS_ASN_LIST_GET(n2sm_message.protocolIEs, k);
                 switch (ie2->id) {
+                case NGAP_ProtocolIE_ID_id_PDUSessionAggregateMaximumBitRate:
+                    ogs_assert(ie2->value.choice.PDUSessionAggregateMaximumBitRate);
+                    ogs_expect(asn_INTEGER2uint64(&ie2->value.choice.
+                                PDUSessionAggregateMaximumBitRate->pDUSessionAggregateMaximumBitRateUL,
+                                &sess->ngap_session_ambr.uplink) == 0);
+                    ogs_expect(asn_INTEGER2uint64(&ie2->value.choice.
+                                PDUSessionAggregateMaximumBitRate->pDUSessionAggregateMaximumBitRateDL,
+                                &sess->ngap_session_ambr.downlink) == 0);
+                    break;
                 case NGAP_ProtocolIE_ID_id_QosFlowSetupRequestList:
                     QosFlowSetupRequestList = ie2->value.choice.QosFlowSetupRequestList;
                     ogs_assert(QosFlowSetupRequestList);

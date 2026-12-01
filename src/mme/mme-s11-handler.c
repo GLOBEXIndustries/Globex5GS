@@ -589,8 +589,8 @@ void mme_s11_handle_create_session_response(
     if (rsp->aggregate_maximum_bit_rate.presence) {
         ambr = rsp->aggregate_maximum_bit_rate.data;
         ogs_assert(ambr);
-        session->ambr.downlink = be32toh(ambr->downlink) * 1000;
-        session->ambr.uplink = be32toh(ambr->uplink) * 1000;
+        session->ambr.downlink = (uint64_t)be32toh(ambr->downlink) * 1000;
+        session->ambr.uplink = (uint64_t)be32toh(ambr->uplink) * 1000;
     }
 
     if (create_action == OGS_GTP_CREATE_IN_ATTACH_REQUEST) {

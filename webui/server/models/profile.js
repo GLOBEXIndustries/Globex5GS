@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const Schema = mongoose.Schema;
+const { bitrateDirection } = require('./bitrate');
 require('mongoose-long')(mongoose);
 
 const Profile = new Schema({
@@ -22,8 +23,8 @@ const Profile = new Schema({
   },
 
   ambr: {
-    downlink: { value: Number, unit: Number },
-    uplink: { value: Number, unit: Number }
+    downlink: bitrateDirection(),
+    uplink: bitrateDirection()
   },
 
   slice: [{
@@ -42,8 +43,8 @@ const Profile = new Schema({
         }
       },
       ambr: {
-        downlink: { value: Number, unit: Number },
-        uplink: { value: Number, unit: Number }
+        downlink: bitrateDirection(),
+        uplink: bitrateDirection()
       },
       ue: {
         ipv4: String,
@@ -66,12 +67,12 @@ const Profile = new Schema({
             pre_emption_vulnerability: Number,
           },
           mbr: {
-            downlink: { value: Number, unit: Number },
-            uplink: { value: Number, unit: Number }
+            downlink: bitrateDirection(),
+            uplink: bitrateDirection()
           },
           gbr: {
-            downlink: { value: Number, unit: Number },
-            uplink: { value: Number, unit: Number }
+            downlink: bitrateDirection(),
+            uplink: bitrateDirection()
           },
         },
       }],
