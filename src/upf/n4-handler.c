@@ -21,6 +21,7 @@
 #include "pfcp-path.h"
 #include "gtp-path.h"
 #include "n4-handler.h"
+#include "dataplane/worker.h"
 
 static void upf_n4_handle_create_urr(upf_sess_t *sess,
         ogs_pfcp_tlv_create_urr_t *create_urr,
@@ -115,6 +116,7 @@ void upf_n4_handle_session_establishment_request(
         return;
     }
 
+    upf_native_before_update();
     memset(&sereq_flags, 0, sizeof(sereq_flags));
     if (req->pfcpsereq_flags.presence == 1)
         sereq_flags.value = req->pfcpsereq_flags.u8;
@@ -260,6 +262,7 @@ void upf_n4_handle_session_establishment_request(
         }
     }
 
+    upf_native_after_update();
     if (restoration_indication == true ||
         ogs_pfcp_self()->up_function_features.ftup == 0)
         ogs_assert(OGS_OK ==
@@ -278,6 +281,7 @@ cleanup:
     /* Stop URR timers before freeing the rules they reference. */
     upf_sess_urr_acc_remove_all(sess);
     ogs_pfcp_sess_clear(&sess->pfcp);
+    upf_native_after_update();
     ogs_pfcp_send_error_message(xact, sess ? sess->smf_n4_f_seid.seid : 0,
             OGS_PFCP_SESSION_ESTABLISHMENT_RESPONSE_TYPE,
             cause_value, offending_ie_value);
@@ -335,6 +339,7 @@ void upf_n4_handle_session_modification_request(
         return;
     }
 
+    upf_native_before_update();
     ogs_pfcp_sess_mark(&sess->pfcp, &mark);
 
     for (i = 0; i < OGS_MAX_NUM_OF_PDR; i++) {
@@ -516,6 +521,7 @@ void upf_n4_handle_session_modification_request(
         }
     }
 
+    upf_native_after_update();
     if (ogs_pfcp_self()->up_function_features.ftup == 0)
         ogs_assert(OGS_OK ==
             upf_pfcp_send_session_modification_response(
@@ -552,6 +558,7 @@ cleanup:
             ogs_list_count(&sess->pfcp.far_list),
             ogs_list_count(&sess->pfcp.urr_list),
             ogs_list_count(&sess->pfcp.qer_list), sess->pfcp.bar != NULL);
+    upf_native_after_update();
     ogs_pfcp_send_error_message(xact, sess ? sess->smf_n4_f_seid.seid : 0,
             OGS_PFCP_SESSION_MODIFICATION_RESPONSE_TYPE,
             cause_value, offending_ie_value);
@@ -562,6 +569,7 @@ void upf_n4_handle_session_deletion_request(
         ogs_pfcp_session_deletion_request_t *req)
 {
     ogs_pfcp_qer_t *qer = NULL;
+    int rv;
 
     ogs_assert(xact);
     ogs_assert(req);
@@ -575,13 +583,18 @@ void upf_n4_handle_session_deletion_request(
                 OGS_PFCP_CAUSE_SESSION_CONTEXT_NOT_FOUND, 0);
         return;
     }
-    upf_pfcp_send_session_deletion_response(xact, sess);
+    upf_native_before_update();
+    /* Capture final usage while the session and its URRs still exist. */
+    rv = upf_pfcp_prepare_session_deletion_response(xact, sess);
 
     ogs_list_for_each(&sess->pfcp.qer_list, qer) {
         upf_metrics_inst_by_dnn_add(sess->apn_dnn,
                 UPF_METR_GAUGE_UPF_QOSFLOWS, -1);
     }
     upf_sess_remove(sess);
+    upf_native_after_update();
+    if (rv == OGS_OK)
+        ogs_expect(OGS_OK == ogs_pfcp_xact_commit(xact));
 }
 
 void upf_n4_handle_session_report_response(

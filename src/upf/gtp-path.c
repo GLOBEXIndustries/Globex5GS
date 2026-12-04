@@ -217,6 +217,20 @@ static bool multicast_seen_from_ue(const ogs_pkbuf_t *packet, int family)
         != NULL;
 }
 
+static bool pdr_admits_user_traffic(const ogs_pfcp_pdr_t *pdr, bool is_uplink)
+{
+    const ogs_pfcp_qer_t *qer = pdr->qer;
+
+    if (pdr->far->apply_action & OGS_PFCP_APPLY_ACTION_DROP)
+        return false;
+    if (!qer)
+        return true;
+
+    /* TS 29.244 clauses 5.4.3 and 8.2.7. Reserved gate values close the gate. */
+    return (is_uplink ? qer->gate_status.uplink : qer->gate_status.downlink)
+        == OGS_PFCP_GATE_OPEN;
+}
+
 static int check_framed_routes(upf_sess_t *sess, int family, uint32_t *addr)
 {
     int i = 0;
@@ -389,7 +403,7 @@ static void _gtpv1_tun_recv_common_one(
     if (!pdr)
         pdr = fallback_pdr;
 
-    if (!pdr)
+    if (!pdr || !pdr_admits_user_traffic(pdr, false))
         goto cleanup;
 
     /* Increment total & dl octets + pkts */
@@ -965,6 +979,10 @@ static void _gtpv1_u_recv_one(ogs_socket_t fd, ogs_sock_t *sock, ogs_pkbuf_t *pk
                 goto cleanup;
             }
 
+            if (!(far->apply_action & OGS_PFCP_APPLY_ACTION_FORW) ||
+                    !pdr_admits_user_traffic(pdr, true))
+                goto cleanup;
+
             dev = subnet->dev;
             ogs_assert(dev);
 
@@ -1064,6 +1082,9 @@ static void _gtpv1_u_recv_one(ogs_socket_t fd, ogs_sock_t *sock, ogs_pkbuf_t *pk
                     dl_pdr = dl_fallback_pdr;
 
                 if (dl_pdr) {
+                    if (!pdr_admits_user_traffic(dl_pdr, false))
+                        goto cleanup;
+
                     /* Increment dl octets + pkts */
                     for (i = 0; i < dl_pdr->num_of_urr; i++)
                         upf_sess_urr_acc_add(

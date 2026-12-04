@@ -35,7 +35,7 @@ int upf_pfcp_send_session_establishment_response(
 int upf_pfcp_send_session_modification_response(
         ogs_pfcp_xact_t *xact, upf_sess_t *sess,
         ogs_pfcp_pdr_t *created_pdr[], int num_of_created_pdr);
-int upf_pfcp_send_session_deletion_response(ogs_pfcp_xact_t *xact,
+int upf_pfcp_prepare_session_deletion_response(ogs_pfcp_xact_t *xact,
         upf_sess_t *sess);
 
 int upf_pfcp_send_session_report_request(

@@ -1733,6 +1733,9 @@ ogs_pfcp_qer_t *ogs_pfcp_handle_update_qer(ogs_pfcp_sess_t *sess,
         }
     }
 
+    if (message->gate_status.presence)
+        qer->gate_status.value = message->gate_status.u8;
+
     ogs_info("Apply Update QER: QER-ID[%u]", qer->id);
     return qer;
 }

@@ -761,6 +761,46 @@ static void test_parse_f_seid(abts_case *tc, void *data)
     ABTS_INT_EQUAL(tc, 0, memcmp(buf, &wire, 29));
 }
 
+static void test_update_qer_gate_status(abts_case *tc, void *data)
+{
+    ogs_pfcp_sess_t sess = {0};
+    ogs_pfcp_tlv_update_qer_t update = {0};
+    ogs_pfcp_gate_status_t gate = {0};
+    ogs_pfcp_qer_t *qer;
+    uint8_t cause = OGS_PFCP_CAUSE_REQUEST_ACCEPTED;
+    uint8_t offending_ie = 0;
+
+    ogs_pfcp_pool_init(&sess);
+    qer = ogs_pfcp_qer_add(&sess);
+    ogs_assert(qer);
+    update.presence = update.qer_id.presence = update.gate_status.presence = 1;
+    update.qer_id.u32 = qer->id;
+    gate.uplink = OGS_PFCP_GATE_CLOSE;
+    update.gate_status.u8 = gate.value;
+    ABTS_PTR_EQUAL(tc, qer, ogs_pfcp_handle_update_qer(
+                &sess, &update, &cause, &offending_ie));
+    ABTS_INT_EQUAL(tc, OGS_PFCP_GATE_CLOSE, qer->gate_status.uplink);
+    ABTS_INT_EQUAL(tc, OGS_PFCP_GATE_OPEN, qer->gate_status.downlink);
+
+    update.gate_status.presence = 0;
+    update.gate_status.u8 = 0;
+    ABTS_PTR_EQUAL(tc, qer, ogs_pfcp_handle_update_qer(
+                &sess, &update, &cause, &offending_ie));
+    ABTS_INT_EQUAL(tc, OGS_PFCP_GATE_CLOSE, qer->gate_status.uplink);
+
+    update.gate_status.presence = 1;
+    gate.uplink = OGS_PFCP_GATE_OPEN;
+    gate.downlink = OGS_PFCP_GATE_CLOSE;
+    update.gate_status.u8 = gate.value;
+    ABTS_PTR_EQUAL(tc, qer, ogs_pfcp_handle_update_qer(
+                &sess, &update, &cause, &offending_ie));
+    ABTS_INT_EQUAL(tc, OGS_PFCP_GATE_OPEN, qer->gate_status.uplink);
+    ABTS_INT_EQUAL(tc, OGS_PFCP_GATE_CLOSE, qer->gate_status.downlink);
+
+    ogs_pfcp_sess_clear(&sess);
+    ogs_pfcp_pool_final(&sess);
+}
+
 abts_suite *test_pfcp_rule(abts_suite *suite)
 {
     ogs_log_level_e level = ogs_log_get_domain_level(__ogs_pfcp_domain);
@@ -788,6 +828,7 @@ abts_suite *test_pfcp_rule(abts_suite *suite)
     abts_run_test(suite, test_remove_referenced_rules, NULL);
     abts_run_test(suite, test_find_by_packet_address_family, NULL);
     abts_run_test(suite, test_parse_f_seid, NULL);
+    abts_run_test(suite, test_update_qer_gate_status, NULL);
 
     ogs_pfcp_context_final();
     ogs_app_context_final();

@@ -24,6 +24,7 @@
 
 #include "pfcp-path.h"
 #include "n4-handler.h"
+#include "dataplane/worker.h"
 
 static void pfcp_restoration(ogs_pfcp_node_t *node);
 static void node_timeout(ogs_pfcp_xact_t *xact, void *data);
@@ -382,9 +383,14 @@ static void pfcp_restoration(ogs_pfcp_node_t *node)
     upf_sess_t *sess = NULL, *next = NULL;
     char buf1[OGS_ADDRSTRLEN];
     char buf2[OGS_ADDRSTRLEN];
+    bool changing = false;
 
     ogs_list_for_each_safe(&upf_self()->sess_list, next, sess) {
         if (node == sess->pfcp_node) {
+            if (!changing) {
+                upf_native_before_update();
+                changing = true;
+            }
             ogs_info("DELETION: F-SEID[UP:0x%lx CP:0x%lx] IPv4[%s] IPv6[%s]",
                 (long)sess->upf_n4_seid, (long)sess->smf_n4_f_seid.seid,
                 sess->ipv4 ? OGS_INET_NTOP(&sess->ipv4->addr, buf1) : "",
@@ -392,6 +398,8 @@ static void pfcp_restoration(ogs_pfcp_node_t *node)
             upf_sess_remove(sess);
         }
     }
+    if (changing)
+        upf_native_after_update();
 }
 
 static void node_timeout(ogs_pfcp_xact_t *xact, void *data)

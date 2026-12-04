@@ -296,7 +296,7 @@ int upf_pfcp_send_session_modification_response(
     return rv;
 }
 
-int upf_pfcp_send_session_deletion_response(ogs_pfcp_xact_t *xact,
+int upf_pfcp_prepare_session_deletion_response(ogs_pfcp_xact_t *xact,
         upf_sess_t *sess)
 {
     int rv;
@@ -321,10 +321,7 @@ int upf_pfcp_send_session_deletion_response(ogs_pfcp_xact_t *xact,
         return OGS_ERROR;
     }
 
-    rv = ogs_pfcp_xact_commit(xact);
-    ogs_expect(rv == OGS_OK);
-
-    return rv;
+    return OGS_OK;
 }
 
 static void sess_timeout(ogs_pfcp_xact_t *xact, void *data)

@@ -22,32 +22,6 @@
 #include "pfcp-path.h"
 #include "metrics.h"
 
-#if defined(__linux__)
-#include "dataplane/worker.h"
-#include "event.h"
-
-static bool may_change_forwarding(const upf_event_t *event)
-{
-    if (event->id == UPF_EVT_N4_NO_HEARTBEAT)
-        return true;
-    if (event->id != UPF_EVT_N4_MESSAGE || !event->pfcp_message)
-        return false;
-
-    switch (event->pfcp_message->h.type) {
-    case OGS_PFCP_HEARTBEAT_REQUEST_TYPE:
-    case OGS_PFCP_HEARTBEAT_RESPONSE_TYPE:
-    case OGS_PFCP_ASSOCIATION_SETUP_REQUEST_TYPE:
-    case OGS_PFCP_ASSOCIATION_SETUP_RESPONSE_TYPE:
-    case OGS_PFCP_SESSION_ESTABLISHMENT_REQUEST_TYPE:
-    case OGS_PFCP_SESSION_MODIFICATION_REQUEST_TYPE:
-    case OGS_PFCP_SESSION_DELETION_REQUEST_TYPE:
-        return true;
-    default:
-        return false;
-    }
-}
-#endif
-
 static ogs_thread_t *thread;
 static void upf_main(void *data);
 
@@ -168,9 +142,6 @@ static void upf_main(void *data)
 
         for ( ;; ) {
             upf_event_t *e = NULL;
-#if defined(__linux__)
-            bool rebuild;
-#endif
 
             rv = ogs_queue_trypop(ogs_app()->queue, (void**)&e);
             ogs_assert(rv != OGS_ERROR);
@@ -182,16 +153,7 @@ static void upf_main(void *data)
                 break;
 
             ogs_assert(e);
-#if defined(__linux__)
-            rebuild = upf_self()->io.native && may_change_forwarding(e);
-            if (rebuild)
-                upf_native_before_update();
-#endif
             ogs_fsm_dispatch(&upf_sm, e);
-#if defined(__linux__)
-            if (rebuild)
-                upf_native_after_update();
-#endif
             upf_event_free(e);
         }
     }

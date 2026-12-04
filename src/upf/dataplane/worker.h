@@ -13,7 +13,14 @@ int upf_native_tun_open(const char *name);
 int upf_native_start(ogs_sock_t *const sockets[], ogs_pfcp_dev_t *dev,
         upf_native_exception_cb exception);
 void upf_native_stop(void);
+#if defined(__linux__)
+/* Drain old work before mutating PFCP state and publish the replacement once
+ * the owner has finished, including after a partially applied rejection. */
 void upf_native_before_update(void);
 void upf_native_after_update(void);
+#else
+static inline void upf_native_before_update(void) {}
+static inline void upf_native_after_update(void) {}
+#endif
 
 #endif
