@@ -72,6 +72,15 @@ libupf_sources = files('''
     multicast.c
 '''.split())
 
+if host_system == 'linux'
+    libupf_sources += files(
+        'dataplane/n3-socket.c',
+        'dataplane/n6-steering.c',
+        'dataplane/state.c',
+        'dataplane/worker.c',
+    )
+endif
+
 libtins_dep = dependency('libtins',
     version: ['>=3.4'],
     fallback: ['libtins', 'libtins_dep'])

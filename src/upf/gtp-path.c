@@ -58,6 +58,15 @@
 #include "pfcp-path.h"
 #include "rule-match.h"
 
+#if defined(__linux__)
+#include "dataplane/n3-socket.h"
+#include "dataplane/worker.h"
+
+static ogs_sock_t *native_sockets[UPF_NATIVE_MAX_WORKERS];
+static ogs_sock_t *native_control;
+static ogs_pfcp_dev_t *native_dev;
+#endif
+
 #define UPF_GTP_HANDLED     1
 /* Reserve space for unicast in the shared idle FAR queue. */
 #define UPF_MULTICAST_IDLE_BUFFER_LIMIT 8
@@ -1174,6 +1183,25 @@ static ogs_pkbuf_t *new_receive_buffer(void)
     return packet;
 }
 
+#if defined(__linux__)
+static void native_exception(bool n3, const uint8_t *data,
+        unsigned int length, const ogs_sockaddr_t *peer)
+{
+    ogs_pkbuf_t *packet = new_receive_buffer();
+
+    if (!packet) {
+        io_metrics[UPF_METR_GLOB_CTR_RX_DROPS]++;
+        return;
+    }
+    memcpy(packet->data, data, length);
+    ogs_pkbuf_trim(packet, length);
+    if (n3)
+        _gtpv1_u_recv_one(native_control->fd, native_control, packet, peer);
+    else
+        _gtpv1_tun_recv_common_one(native_dev, packet, false);
+}
+#endif
+
 static void discard_on_pool_exhaustion(ogs_socket_t fd)
 {
     uint8_t ignored;
@@ -1396,8 +1424,39 @@ int upf_gtp_open(void)
     const upf_io_config_t *io = &upf_self()->io;
     int rc;
 
+    ogs_list_for_each(&ogs_pfcp_self()->dev_list, dev)
+        dev->fd = INVALID_SOCKET;
+
+#if defined(__linux__)
+    if (io->native &&
+            (ogs_list_count(&ogs_gtp_self()->gtpu_list) != 1 ||
+                ogs_list_count(&ogs_pfcp_self()->dev_list) != 1)) {
+        ogs_error("Native UPF requires one N3 bind and one N6 TUN");
+        return OGS_ERROR;
+    }
+    if (io->native && upf_native_worker_count() < 0)
+        return OGS_ERROR;
+#endif
+
     ogs_list_for_each(&ogs_gtp_self()->gtpu_list, node) {
-        sock = ogs_gtp_server(node);
+#if defined(__linux__)
+        if (io->native) {
+            unsigned int i;
+
+            if (upf_n3_socket_group_open(node, io->workers, native_sockets) != OGS_OK)
+                return OGS_ERROR;
+            native_control = node->sock;
+            for (i = 0; i < io->workers; i++) {
+                if (gtpu_socket_buffer(native_sockets[i], SO_RCVBUF,
+                            io->receive_buffer, "worker receive") != OGS_OK ||
+                    gtpu_socket_buffer(native_sockets[i], SO_SNDBUF,
+                            io->transmit_buffer, "worker transmit") != OGS_OK)
+                    return OGS_ERROR;
+            }
+            sock = native_control;
+        } else
+#endif
+            sock = ogs_gtp_server(node);
         if (!sock) return OGS_ERROR;
 
         if (gtpu_socket_buffer(sock, SO_RCVBUF, io->receive_buffer, "receive")
@@ -1432,6 +1491,23 @@ int upf_gtp_open(void)
     /* Open Tun interface */
     ogs_list_for_each(&ogs_pfcp_self()->dev_list, dev) {
         dev->is_tap = strstr(dev->ifname, "tap");
+#if defined(__linux__)
+        if (io->native) {
+            if (dev->is_tap) {
+                ogs_error("Native UPF requires an IP TUN interface");
+                return OGS_ERROR;
+            }
+            dev->fd = upf_native_tun_open(dev->ifname);
+            if (dev->fd < 0) {
+                ogs_log_message(OGS_LOG_ERROR, errno,
+                        "Cannot attach a native multiqueue TUN queue to %s",
+                        dev->ifname);
+                return OGS_ERROR;
+            }
+            native_dev = dev;
+            continue;
+        }
+#endif
         dev->fd = ogs_tun_open(dev->ifname, OGS_MAX_IFNAME_LEN, dev->is_tap);
         if (dev->fd == INVALID_SOCKET) {
             ogs_error("tun_open(dev:%s) failed", dev->ifname);
@@ -1482,6 +1558,8 @@ int upf_gtp_open(void)
 #if defined(__linux__)
     if (io->transmit_batch > 1)
         ogs_pfcp_self()->queue_gtpu = queue_gtpu;
+    if (io->native)
+        return upf_native_start(native_sockets, native_dev, native_exception);
 #endif
     ogs_info("UPF socket backend, receive batch %u, transmit batch %u",
             io->receive_batch, io->transmit_batch);
@@ -1491,6 +1569,13 @@ int upf_gtp_open(void)
 void upf_gtp_close(void)
 {
     ogs_pfcp_dev_t *dev = NULL;
+
+#if defined(__linux__)
+    if (upf_self()->io.native) {
+        upf_native_stop();
+        upf_n3_socket_group_close(native_sockets, upf_self()->io.workers);
+    }
+#endif
 
     ogs_pfcp_self()->queue_gtpu = NULL;
     if (io_metrics_timer) {
@@ -1502,7 +1587,8 @@ void upf_gtp_close(void)
     ogs_list_for_each(&ogs_pfcp_self()->dev_list, dev) {
         if (dev->poll)
             ogs_pollset_remove(dev->poll);
-        ogs_closesocket(dev->fd);
+        if (dev->fd != INVALID_SOCKET)
+            ogs_closesocket(dev->fd);
     }
 }
 

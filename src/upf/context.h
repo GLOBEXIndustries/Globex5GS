@@ -50,12 +50,18 @@ struct upf_route_trie_node;
 
 #define UPF_IO_MAX_BATCH 32
 #define UPF_IO_MAX_SOCKET_BUFFER (16U * 1024 * 1024)
+#define UPF_NATIVE_MAX_WORKERS 16
 
 typedef struct upf_io_config_s {
     unsigned int receive_batch;
     unsigned int transmit_batch;
     unsigned int receive_buffer;
     unsigned int transmit_buffer;
+    unsigned int workers;
+    unsigned int affinity_count;
+    unsigned int cpu_affinity[UPF_NATIVE_MAX_WORKERS];
+    bool native;
+    bool fixed_tun_steering;
     bool configured;
 } upf_io_config_t;
 
@@ -167,6 +173,11 @@ uint8_t upf_sess_set_ue_ipv6_framed_routes(upf_sess_t *sess,
         char *framed_routes[]);
 
 void upf_sess_urr_acc_add(upf_sess_t *sess, ogs_pfcp_urr_t *urr, size_t size, bool is_uplink);
+void upf_sess_urr_acc_add_volume(upf_sess_t *sess, ogs_pfcp_urr_t *urr,
+        uint64_t bytes, uint64_t packets, ogs_time_t when, bool is_uplink);
+void upf_sess_urr_acc_add_batch(upf_sess_t *sess, ogs_pfcp_urr_t *urr,
+        uint64_t bytes, const uint16_t *sizes, unsigned int packets,
+        ogs_time_t when, bool is_uplink);
 void upf_sess_urr_acc_fill_usage_report(upf_sess_t *sess, const ogs_pfcp_urr_t *urr,
                                         ogs_pfcp_user_plane_report_t *report, unsigned int idx);
 void upf_sess_urr_acc_snapshot(upf_sess_t *sess, ogs_pfcp_urr_t *urr);

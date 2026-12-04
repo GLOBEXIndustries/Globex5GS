@@ -146,15 +146,55 @@ static int parse_io_config(ogs_yaml_iter_t *parent)
         const char *input;
 
         field = ogs_yaml_iter_key(&item);
+        if (!strcmp(field, "cpu_affinity")) {
+            ogs_yaml_iter_t list;
+
+            if (seen & (1U << 6))
+                goto invalid;
+            seen |= 1U << 6;
+            ogs_yaml_iter_recurse(&item, &list);
+            if (ogs_yaml_iter_type(&list) != YAML_SEQUENCE_NODE)
+                goto invalid;
+            while (ogs_yaml_iter_next(&list)) {
+                unsigned int i;
+
+                if (!ogs_yaml_iter_has_value(&list))
+                    goto invalid;
+                input = ogs_yaml_iter_value(&list);
+                if (!*input || input[strspn(input, "0123456789")] ||
+                        io->affinity_count == UPF_NATIVE_MAX_WORKERS)
+                    goto invalid;
+                errno = 0;
+                value = strtoul(input, NULL, 10);
+                if (errno || value >= 1024)
+                    goto invalid;
+                for (i = 0; i < io->affinity_count; i++)
+                    if (io->cpu_affinity[i] == value)
+                        goto invalid;
+                io->cpu_affinity[io->affinity_count++] = value;
+            }
+            if (!io->affinity_count)
+                goto invalid;
+            continue;
+        }
         if (!ogs_yaml_iter_has_value(&item))
             goto invalid;
         input = ogs_yaml_iter_value(&item);
+        if (!input)
+            goto invalid;
         if (!strcmp(field, "backend")) {
-            if ((seen & 1U) || strcmp(input, "socket")) {
-                ogs_error("upf.performance.backend supports only socket");
-                return OGS_ERROR;
-            }
+            if ((seen & 1U) ||
+                    (strcmp(input, "socket") && strcmp(input, "native")))
+                goto invalid;
+            io->native = !strcmp(input, "native");
             seen |= 1U;
+            continue;
+        } else if (!strcmp(field, "n6_steering")) {
+            if ((seen & (1U << 7)) ||
+                    (strcmp(input, "fixed") && strcmp(input, "kernel")))
+                goto invalid;
+            io->fixed_tun_steering = !strcmp(input, "fixed");
+            seen |= 1U << 7;
             continue;
         } else if (!strcmp(field, "receive_batch")) {
             target = &io->receive_batch;
@@ -174,6 +214,11 @@ static int parse_io_config(ogs_yaml_iter_t *parent)
             target = &io->transmit_buffer;
             limit = UPF_IO_MAX_SOCKET_BUFFER;
             bit = 1U << 4;
+        } else if (!strcmp(field, "workers")) {
+            target = &io->workers;
+            limit = UPF_NATIVE_MAX_WORKERS;
+            minimum = 1;
+            bit = 1U << 5;
         } else
             goto invalid;
 
@@ -187,12 +232,24 @@ static int parse_io_config(ogs_yaml_iter_t *parent)
         *target = (unsigned int)value;
     }
 
+    field = "workers, cpu_affinity, or n6_steering";
+    if ((!io->native && (io->workers || io->affinity_count || (seen & (1U << 7)))) ||
+            (io->workers && io->affinity_count &&
+                io->workers != io->affinity_count))
+        goto invalid;
+
 #if !defined(__linux__)
-    if (io->receive_batch != 1 || io->transmit_batch != 1) {
-        ogs_error("UPF batches larger than one require the Linux socket backend");
+    if (io->native || io->receive_batch != 1 || io->transmit_batch != 1) {
+        ogs_error("Native UPF forwarding and socket batches require Linux");
         return OGS_ERROR;
     }
 #endif
+    if (io->native && !(seen & (1U << 1)))
+        io->receive_batch = 16;
+    if (io->native && !(seen & (1U << 2)))
+        io->transmit_batch = 16;
+    if (io->native && !(seen & (1U << 7)))
+        io->fixed_tun_steering = true;
     return OGS_OK;
 
 invalid:
@@ -848,7 +905,21 @@ uint8_t upf_sess_set_ue_ipv6_framed_routes(upf_sess_t *sess,
     return cause_value;
 }
 
+static bool volume_trigger(const ogs_pfcp_urr_t *urr, uint64_t bytes)
+{
+    return (urr->rep_triggers.volume_quota && urr->vol_quota.tovol &&
+                bytes >= urr->vol_quota.total_volume) ||
+           (urr->rep_triggers.volume_threshold && urr->vol_threshold.tovol &&
+                bytes >= urr->vol_threshold.total_volume);
+}
+
 void upf_sess_urr_acc_add(upf_sess_t *sess, ogs_pfcp_urr_t *urr, size_t size, bool is_uplink)
+{
+    upf_sess_urr_acc_add_volume(sess, urr, size, 1, ogs_time_now(), is_uplink);
+}
+
+void upf_sess_urr_acc_add_volume(upf_sess_t *sess, ogs_pfcp_urr_t *urr,
+        uint64_t bytes, uint64_t packets, ogs_time_t when, bool is_uplink)
 {
     upf_sess_urr_acc_t *urr_acc = NULL;
     uint64_t vol;
@@ -864,24 +935,24 @@ void upf_sess_urr_acc_add(upf_sess_t *sess, ogs_pfcp_urr_t *urr, size_t size, bo
     }
 
     /* Increment total & ul octets + pkts */
-    urr_acc->total_octets += size;
-    urr_acc->total_pkts++;
+    urr_acc->total_octets += bytes;
+    urr_acc->total_pkts += packets;
     if (is_uplink) {
-        urr_acc->ul_octets += size;
-        urr_acc->ul_pkts++;
+        urr_acc->ul_octets += bytes;
+        urr_acc->ul_pkts += packets;
     } else {
-        urr_acc->dl_octets += size;
-        urr_acc->dl_pkts++;
+        urr_acc->dl_octets += bytes;
+        urr_acc->dl_pkts += packets;
     }
 
-    urr_acc->time_of_last_packet = ogs_time_now();
-    if (urr_acc->time_of_first_packet == 0)
-        urr_acc->time_of_first_packet = urr_acc->time_of_last_packet;
+    if (when > urr_acc->time_of_last_packet)
+        urr_acc->time_of_last_packet = when;
+    if (!urr_acc->time_of_first_packet || when < urr_acc->time_of_first_packet)
+        urr_acc->time_of_first_packet = when;
 
     /* generate report if volume threshold/quota is reached */
     vol = urr_acc->total_octets - urr_acc->last_report.total_octets;
-    if ((urr->rep_triggers.volume_quota && urr->vol_quota.tovol && vol >= urr->vol_quota.total_volume) ||
-        (urr->rep_triggers.volume_threshold && urr->vol_threshold.tovol && vol >= urr->vol_threshold.total_volume)) {
+    if (volume_trigger(urr, vol)) {
         ogs_pfcp_user_plane_report_t report;
         memset(&report, 0, sizeof(report));
         upf_sess_urr_acc_fill_usage_report(sess, urr, &report, 0);
@@ -894,6 +965,25 @@ void upf_sess_urr_acc_add(upf_sess_t *sess, ogs_pfcp_urr_t *urr, size_t size, bo
         /* Start new report period/iteration: */
         upf_sess_urr_acc_timers_setup(sess, urr);
     }
+}
+
+void upf_sess_urr_acc_add_batch(upf_sess_t *sess, ogs_pfcp_urr_t *urr,
+        uint64_t bytes, const uint16_t *sizes, unsigned int packets,
+        ogs_time_t when, bool is_uplink)
+{
+    const upf_sess_urr_acc_t *acc;
+    unsigned int i;
+
+    ogs_assert(urr->id > 0 && urr->id <= OGS_MAX_NUM_OF_URR);
+    acc = &sess->urr_acc[urr->id - 1];
+    if (!volume_trigger(urr, acc->total_octets - acc->last_report.total_octets + bytes)) {
+        upf_sess_urr_acc_add_volume(sess, urr, bytes, packets, when, is_uplink);
+        return;
+    }
+
+    /* Preserve each packet boundary if more than one report may be due. */
+    for (i = 0; i < packets; i++)
+        upf_sess_urr_acc_add_volume(sess, urr, sizes[i], 1, when, is_uplink);
 }
 
 /* report struct must be memzeroed before first use of this function.

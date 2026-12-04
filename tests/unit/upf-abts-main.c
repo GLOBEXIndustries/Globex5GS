@@ -25,12 +25,18 @@ extern int __upf_log_domain;
 
 abts_suite *test_upf_context(abts_suite *suite);
 abts_suite *test_upf_multicast(abts_suite *suite);
+#if defined(__linux__)
+abts_suite *test_upf_dataplane_state(abts_suite *suite);
+#endif
 
 const struct testlist {
     abts_suite *(*func)(abts_suite *suite);
 } alltests[] = {
     {test_upf_context},
     {test_upf_multicast},
+#if defined(__linux__)
+    {test_upf_dataplane_state},
+#endif
     {NULL},
 };
 

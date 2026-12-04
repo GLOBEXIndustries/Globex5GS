@@ -323,6 +323,10 @@ def upf_details(process, reason, first, last, seconds, warnings):
     show('UPF PID', process.name if process is not None else reason)
     if process is None:
         return
+    show('Running executable', link(process / 'exe'))
+    notes = run('readelf', '-n', str(process / 'exe'))
+    build_id = re.search(r'\bBuild ID:\s+([0-9a-f]+)', notes)
+    show('Running ELF build ID', build_id[1] if build_id else None)
     our_netns = link(PROC / 'self/ns/net')
     upf_netns = link(process / 'ns/net')
     same_netns = bool(our_netns and our_netns == upf_netns)
@@ -349,7 +353,7 @@ def upf_details(process, reason, first, last, seconds, warnings):
                 r'\bino:(\d+)[^\n]*\n\s*skmem:\(r\d+,rb(\d+),t\d+,tb(\d+),', data):
             if inode in sockets:
                 buffers[inode] = (receive, send)
-    gtpu = False
+    gtpu_sockets = 0
     for protocol in ('udp', 'udp6'):
         for row in read(process / 'net' / protocol).splitlines()[1:]:
             columns = row.split()
@@ -364,9 +368,21 @@ def upf_details(process, reason, first, last, seconds, warnings):
                 receive_max, send_max = buffers[columns[9]]
                 description += f', kernel rx/tx limits={receive_max}/{send_max} bytes'
             show(f'{protocol} port {port}', description)
-            gtpu |= port == 2152
-    backend = 'socket (Linux userspace UDP and TUN/TAP observed)' if gtpu and interfaces else UNKNOWN
-    show('Backend evidence from open descriptors', backend)
+            gtpu_sockets += port == 2152
+    forwarding = [name for _, name, *_ in last.values()
+                  if name and re.fullmatch(r'glbx-fwd-\d+', name)]
+    if forwarding:
+        backend = 'native socket (forwarding worker names observed)'
+    elif gtpu_sockets and interfaces:
+        backend = 'socket (Linux userspace UDP and TUN/TAP observed)'
+    else:
+        backend = UNKNOWN
+    show('Backend evidence', backend)
+    show('Named native forwarding workers', len(forwarding))
+    show('Visible UDP/2152 sockets', gtpu_sockets if fd_access else None)
+    if len(forwarding) == 1:
+        warnings.append('One native forwarding worker is visible. Check the effective CPU '
+                        'affinity and the UPF startup log for the configured worker count.')
     if backend == UNKNOWN:
         warnings.append('Backend could not be inferred from the visible UDP/2152 and TUN '
                         'descriptors. Check process visibility, network namespace, and configured ports.')

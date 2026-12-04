@@ -43,6 +43,11 @@ upf:
 #    transmit_batch: 16    # Linux, maximum 32. Default 1.
 #    receive_buffer: 0    # Socket bytes requested, 0 keeps the system default.
 #    transmit_buffer: 0
+# The native backend is experimental and needs one N3 bind and a
+# preconfigured multiqueue IP TUN. See the UPF v2 deployment guide.
+#    workers: 4
+#    cpu_affinity: [2, 8, 9, 10]
+#    n6_steering: fixed   # Multiple workers require CAP_BPF for fixed steering.
   metrics:
     server:
       - address: 127.0.0.7

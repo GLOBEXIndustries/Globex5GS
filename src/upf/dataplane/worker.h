@@ -1,0 +1,19 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+#ifndef UPF_DATAPLANE_WORKER_H
+#define UPF_DATAPLANE_WORKER_H
+
+#include "../context.h"
+
+/* All entry points in this header are control-thread only after startup. */
+typedef void (*upf_native_exception_cb)(bool n3, const uint8_t *packet,
+        unsigned int length, const ogs_sockaddr_t *peer);
+
+int upf_native_worker_count(void);
+int upf_native_tun_open(const char *name);
+int upf_native_start(ogs_sock_t *const sockets[], ogs_pfcp_dev_t *dev,
+        upf_native_exception_cb exception);
+void upf_native_stop(void);
+void upf_native_before_update(void);
+void upf_native_after_update(void);
+
+#endif
