@@ -4,6 +4,7 @@ import csv
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import subprocess
@@ -39,6 +40,68 @@ def process_status(pid):
     return report
 
 
+def thread_stats(pid):
+    report = {}
+    ticks = os.sysconf("SC_CLK_TCK")
+    for thread in Path(f"/proc/{pid}/task").iterdir():
+        tid = int(thread.name)
+        try:
+            command, fields = (thread / "stat").read_text().rsplit(")", 1)
+            fields = fields.split()
+            report[tid] = {
+                "name": command.split("(", 1)[1],
+                "cpus": sorted(os.sched_getaffinity(tid)),
+                "last_cpu": int(fields[36]),
+                "user_seconds": int(fields[11]) / ticks,
+                "system_seconds": int(fields[12]) / ticks,
+            }
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    return report
+
+
+def thread_cpu(before, after, elapsed):
+    report = {}
+    for tid, stats in after.items():
+        if tid not in before:
+            continue
+        user = stats["user_seconds"] - before[tid]["user_seconds"]
+        system = stats["system_seconds"] - before[tid]["system_seconds"]
+        report[tid] = {**stats, "user_seconds": round(user, 4),
+                       "system_seconds": round(system, 4),
+                       "cpu_percent": round((user + system) / elapsed * 100, 2)}
+    return report
+
+
+def configure_threads(pid, control_cpu, worker_cpus):
+    initial = thread_stats(pid)
+    workers = {state["name"]: state for state in initial.values()
+               if state["name"].startswith("glbx-fwd-")}
+    expected = [f"glbx-fwd-{index}" for index in range(len(worker_cpus))]
+    if workers.keys() != set(expected):
+        raise RuntimeError(f"Expected forwarding threads {expected}, found {list(workers)}")
+    for name, cpu in zip(expected, worker_cpus):
+        if workers[name]["cpus"] != [cpu]:
+            raise RuntimeError(f"{name} affinity is {workers[name]['cpus']}, expected [{cpu}]")
+    for tid, state in initial.items():
+        if state["name"] not in workers:
+            os.sched_setaffinity(tid, {control_cpu})
+    return thread_stats(pid)
+
+
+def tun_fds(pid):
+    fds = []
+    for fd in Path(f"/proc/{pid}/fdinfo").iterdir():
+        try:
+            fields = fd.read_text().splitlines()
+        except FileNotFoundError:
+            continue
+        if any(line.partition(":")[0] == "iff" and line.partition(":")[2].strip() == "glbxtun"
+               for line in fields):
+            fds.append(int(fd.name))
+    return sorted(fds)
+
+
 def udp_stats():
     rows = [line.split() for line in Path("/proc/net/snmp").read_text().splitlines()
             if line.startswith("Udp:")]
@@ -54,19 +117,48 @@ def link_stats():
 
 
 def upf_metrics():
-    prefix = "globex5gs_upf_gtpu_"
+    gtpu_prefix = "globex5gs_upf_gtpu_"
+    native_prefix = "globex5gs_upf_native_"
+    gtpu, workers = {}, {}
     opener = build_opener(ProxyHandler({}))
     try:
         with opener.open("http://127.0.0.7:9090/metrics", timeout=0.3) as stream:
             lines = stream.read().decode("ascii").splitlines()
     except (OSError, URLError):
-        return {}
-    counters = {}
+        return gtpu, workers
     for line in lines:
-        if line.startswith(prefix):
+        if line.startswith(gtpu_prefix):
             name, value, *_ = line.split()
-            counters[name.removeprefix(prefix)] = int(float(value))
-    return counters
+            gtpu[name.removeprefix(gtpu_prefix)] = int(float(value))
+        elif line.startswith(native_prefix):
+            sample, value, *_ = line.split()
+            name, _, labels = sample.removeprefix(native_prefix).partition("{")
+            worker = re.search(r'(?:^|,)worker="([0-9]+)"', labels)
+            if worker:
+                workers.setdefault(worker[1], {})[name.removesuffix("_total")] = int(float(value))
+    return gtpu, workers
+
+
+def sample_start(pid):
+    return time.monotonic(), thread_stats(pid), upf_metrics()
+
+
+def sample_end(pid, sample):
+    started, threads, (gtpu, workers) = sample
+    elapsed = time.monotonic() - started
+    after = thread_stats(pid)
+    final_gtpu, final_workers = upf_metrics()
+    return {
+        "upf_sample_seconds": round(elapsed, 4),
+        "upf_threads": thread_cpu(threads, after, elapsed),
+        "upf_io_metrics": difference({name: value for name, value in gtpu.items()
+                                      if name in final_gtpu}, final_gtpu),
+        "upf_worker_counters": {
+            worker: {name: value - workers.get(worker, {}).get(name, 0)
+                     for name, value in counters.items()}
+            for worker, counters in final_workers.items()
+        },
+    }
 
 
 def difference(before, after):
@@ -148,8 +240,10 @@ def tcp_case(binary, iperf, lab, state, cpus, pid, case):
                 raise RuntimeError("iperf3 listener failed to start")
             upf_before = process_times(pid)
             bridge_before = process_times(bridge.pid)
+            upf_sample = sample_start(pid)
             output = subprocess.check_output(client, text=True, stderr=errors, timeout=seconds + 12)
             upf_cpu = difference(upf_before, process_times(pid))
+            upf_observed = sample_end(pid, upf_sample)
             bridge_cpu = difference(bridge_before, process_times(bridge.pid))
             peer = server.communicate(timeout=8)[0]
             (lab / f"{name}.client.json").write_text(output)
@@ -166,7 +260,7 @@ def tcp_case(binary, iperf, lab, state, cpus, pid, case):
                 "application_mbps": client_data["end"]["sum_received"]["bits_per_second"] / 1e6,
                 "tcp_retransmits": client_data["end"]["sum_sent"].get("retransmits"),
                 "upf_cpu_seconds": upf_cpu, "adapter_cpu_seconds": bridge_cpu,
-                "adapter": adapter_stats,
+                "adapter": adapter_stats, **upf_observed,
             }
         finally:
             for process in (server, bridge):
@@ -206,7 +300,7 @@ def run_case(binary, lab, state, cpus, profiler, pid, case):
             before_status = process_status(pid)
             before_udp = udp_stats()
             before_tun = link_stats()
-            before_metrics = upf_metrics()
+            upf_sample = sample_start(pid)
             gate_tmp = gate.with_suffix(".tmp")
             gate_tmp.write_text(f"{time.monotonic_ns() + 250_000_000}\n")
             gate_tmp.replace(gate)
@@ -217,7 +311,7 @@ def run_case(binary, lab, state, cpus, profiler, pid, case):
                     raise subprocess.CalledProcessError(child.returncode, child.args)
                 results.append(json.loads(output))
             final_status = process_status(pid)
-            after_metrics = upf_metrics()
+            upf_observed = sample_end(pid, upf_sample)
             outcome = {
                 "name": name, "mode": mode, "pps_target_per_direction": pps,
                 "inner_bytes": size, "flows": flows, "seconds": seconds,
@@ -229,10 +323,7 @@ def run_case(binary, lab, state, cpus, profiler, pid, case):
                 },
                 "upf_namespace_udp": difference(before_udp, udp_stats()),
                 "upf_tun": difference(before_tun, link_stats()),
-                "upf_io_metrics": difference(
-                    {key: value for key, value in before_metrics.items() if key in after_metrics},
-                    after_metrics,
-                ),
+                **upf_observed,
             }
             if mode in ("ul", "bidir"):
                 outcome["uplink"] = leg(results[0], results[1], size, seconds)
@@ -249,15 +340,54 @@ def run_case(binary, lab, state, cpus, profiler, pid, case):
                 tracer.wait(timeout=5)
 
 
+def verify_packet_order(record):
+    workers = record["upf_worker_counters"]
+    native_threads = any(thread["name"].startswith("glbx-fwd-")
+                         for thread in record["upf_threads"].values())
+    if native_threads and not workers:
+        raise RuntimeError(f"{record['name']}: native worker measurements are unavailable")
+    for direction in ("uplink", "downlink"):
+        if direction not in record:
+            continue
+        receiver = record[direction]["receiver"]
+        if any(receiver[value] for value in ("duplicates", "reordered", "invalid")):
+            raise RuntimeError(f"{record['name']}: {direction} packet order or validation failed")
+        if any(count == 0 for count in receiver["received_by_flow"]):
+            raise RuntimeError(f"{record['name']}: at least one {direction} flow received no packets")
+        if workers and record["flows"] == 1:
+            active = sum(counters.get(direction + "_packets", 0) > 0
+                         for counters in workers.values())
+            if active != 1:
+                raise RuntimeError(f"{record['name']}: {direction} single flow used {active} workers")
+
+
 def main():
-    binary, matrix, root, pinning, profiler, iperf = sys.argv[1:]
+    binary, matrix, root, pinning, profiler, iperf, forwarding = sys.argv[1:]
     lab = Path(root)
     cpus = list(map(int, pinning.split(",")))
-    if len(cpus) != 5 or len(set(cpus)) != 5 or not set(cpus) <= os.sched_getaffinity(0):
+    worker_cpus = list(map(int, forwarding.split(","))) if forwarding else []
+    if len(cpus) != 5:
         raise ValueError("specify 5 distinct allowed CPU IDs: UPF,gNB TX,gNB RX,LAN TX,LAN RX")
+    assignment = cpus + worker_cpus
+    if len(set(assignment)) != len(assignment) or not set(assignment) <= os.sched_getaffinity(0):
+        raise ValueError("UPF, endpoint and forwarding CPUs must all be distinct and allowed")
     pid = int((lab / "upf.pid").read_text().strip())
-    for thread in Path(f"/proc/{pid}/task").iterdir():
-        os.sched_setaffinity(int(thread.name), {cpus[0]})
+    threads = configure_threads(pid, cpus[0], worker_cpus)
+    queues = tun_fds(pid)
+    if worker_cpus and len(queues) < len(worker_cpus):
+        raise RuntimeError(f"Expected at least {len(worker_cpus)} N6 descriptors, found {queues}")
+    capability_fields = ("CapEff:", "CapAmb:")
+    capabilities = dict(line.split() for line in Path(f"/proc/{pid}/status").read_text().splitlines()
+                        if line.startswith(capability_fields))
+    (lab / "upf-layout.json").write_text(json.dumps({
+        "pid": pid,
+        "executable": os.readlink(f"/proc/{pid}/exe"),
+        "cgroup": Path(f"/proc/{pid}/cgroup").read_text().splitlines(),
+        "capabilities": capabilities,
+        "worker_cpus": worker_cpus,
+        "threads": threads,
+        "tun_fds": queues,
+    }, indent=2) + "\n")
     state = (lab / "state").read_text().split()
     if len(state) != 6:
         raise ValueError(f"unexpected session state {state!r}")
@@ -278,6 +408,8 @@ def main():
             print(text, flush=True)
             results.write(text + "\n")
             results.flush()
+            if case.get("verify_order") == "yes":
+                verify_packet_order(record)
 
 
 if __name__ == "__main__":

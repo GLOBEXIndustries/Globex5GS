@@ -12,12 +12,17 @@ if [[ $$ != 1 ]]; then
         echo 'GLOBEX5GS_TEST_UPF_BATCH must be between 1 and 32.' >&2
         exit 2
     fi
+    workers=${GLOBEX5GS_TEST_UPF_WORKERS:-}
+    if [[ -n $workers ]] && ! [[ $workers =~ ^([1-9]|1[0-6])$ ]]; then
+        echo 'GLOBEX5GS_TEST_UPF_WORKERS must be between 1 and 16.' >&2
+        exit 2
+    fi
     exec sudo unshare --mount --propagation private --net --pid --fork \
         --kill-child --mount-proc bash "$runner" "$(id -un)" \
-        "$(realpath -e -- "$1")" "$(realpath -e -- "$2")" "$(realpath -e -- "$3")" "${4:-}" "$batch"
+        "$(realpath -e -- "$1")" "$(realpath -e -- "$2")" "$(realpath -e -- "$3")" "${4:-}" "$batch" "$workers"
 fi
 
-[[ $EUID == 0 && $# == 6 ]]
+[[ $EUID == 0 && $# == 7 ]]
 [[ $(ip -o link show | cut -d: -f2 | xargs) == lo ]]
 test_user=$1
 build=$2
@@ -63,7 +68,11 @@ cleanup() {
 trap cleanup EXIT
 
 ip link set lo up
-ip tuntap add name glbxtun mode tun user "$test_uid"
+tun_options=()
+if [[ -n $7 ]]; then
+    tun_options+=(multi_queue)
+fi
+ip tuntap add name glbxtun mode tun user "$test_uid" "${tun_options[@]}"
 ip addr add 10.30.100.1/22 dev glbxtun
 ip -6 addr add 2001:db8:cafe::1/48 dev glbxtun nodad
 ip link set glbxtun up multicast on
@@ -82,11 +91,17 @@ sysctl -qw net.ipv4.ip_forward=1 net.ipv6.conf.all.forwarding=1
 nft add table inet multicast_lab
 nft 'add chain inet multicast_lab forward { type filter hook forward priority filter; policy drop; }'
 
-awk -v batch="$6" '
+awk -v batch="$6" -v workers="$7" '
     /^upf:$/ {
         print
-        if (batch != "") {
+        if (batch != "" || workers != "")
             print "  performance:"
+        if (workers != "") {
+            print "    backend: native"
+            print "    workers: " workers
+            print "    n6_steering: kernel"
+        }
+        if (batch != "") {
             print "    receive_batch: " batch
             print "    transmit_batch: " batch
         }

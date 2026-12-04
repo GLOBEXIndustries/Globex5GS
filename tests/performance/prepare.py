@@ -7,6 +7,37 @@ import shlex
 import subprocess
 
 
+AMBR_OVERRIDE = """
+        {
+            const char *configured = getenv("GLOBEX5GS_PERF_AMBR_GBPS");
+
+            if (configured && *configured) {
+                const char *paths[] = {
+                    "ambr.downlink", "ambr.uplink",
+                    "slice.0.session.0.ambr.downlink", "slice.0.session.0.ambr.uplink",
+                };
+                bson_iter_t iter, direction, unit, value;
+                char *end;
+                long gbps = strtol(configured, &end, 10);
+                unsigned int field;
+
+                ogs_assert(*end == 0 && gbps >= 1 && gbps <= 4000);
+                for (field = 0; field < OGS_ARRAY_SIZE(paths); field++) {
+                    ogs_assert(bson_iter_init(&iter, doc));
+                    ogs_assert(bson_iter_find_descendant(&iter, paths[field], &direction));
+                    ogs_assert(bson_iter_recurse(&direction, &unit));
+                    ogs_assert(bson_iter_find(&unit, "unit"));
+                    ogs_assert(BSON_ITER_HOLDS_INT32(&unit) && bson_iter_int32(&unit) == 3);
+                    ogs_assert(bson_iter_recurse(&direction, &value));
+                    ogs_assert(bson_iter_find(&value, "value"));
+                    ogs_assert(BSON_ITER_HOLDS_INT32(&value));
+                    bson_iter_overwrite_int32(&value, (int32_t)gbps);
+                }
+                printf("Benchmark UE and session AMBR: %ld Gbps in each direction\\n", gbps);
+            }
+        }
+"""
+
 ADAPTER = """
     {
         const char *ready = getenv("GLOBEX5GS_PERF_READY");
@@ -48,6 +79,10 @@ def prepare(build, scratch):
     text = original.read_text().replace("#define NUM_OF_TEST_UE 3", "#define NUM_OF_TEST_UE 1")
     if "#define NUM_OF_TEST_UE 1" not in text:
         raise SystemExit("unexpected registration fixture UE declaration")
+    subscriber = "        doc = test_db_new_simple(test_ue[i]);\n"
+    if text.count(subscriber) != 1:
+        raise SystemExit("unexpected registration fixture subscriber AMBR source")
+    text = text.replace(subscriber, subscriber + AMBR_OVERRIDE, 1)
     text = text.replace('#include "test-common.h"', '#include "test-common.h"\n#include <unistd.h>')
     first = text.index("    for (i = 0; i < NUM_OF_TEST_UE; i++) {\n        int target")
     last = text.index("    for (i = 0; i < NUM_OF_TEST_UE; i++) {", first + 1)
@@ -67,8 +102,10 @@ def prepare(build, scratch):
     lines = subprocess.check_output(
         ["ninja", "-t", "commands", "tests/registration/registration"], cwd=build, text=True
     ).splitlines()
-    target = build / "tests/registration/registration-perf"
+    target = scratch / "registration-perf"
     link = shlex.split(lines[-1])
+    registration_dir = build / "tests/registration"
+    link = [argument.replace("$ORIGIN", str(registration_dir)) for argument in link]
     link[link.index(original_obj)] = str(obj)
     link[link.index("-o") + 1] = str(target)
     subprocess.run(link, check=True, cwd=build)

@@ -30,6 +30,9 @@ Before future distribution, review AGPL §§4–6 for license and notice preserv
 | [MULTICAST.md](MULTICAST.md) | Routed trusted LAN access, multicast, discovery and lab evidence |
 | [PERFORMANCE.md](PERFORMANCE.md) | Phase 0.7 baseline, optimized comparisons and qualification status |
 | [USER-PLANE-ARCHITECTURE.md](USER-PLANE-ARCHITECTURE.md) | Packet ownership, socket batching and session-state boundaries |
+| [UPF-V2-ARCHITECTURE.md](UPF-V2-ARCHITECTURE.md) | Experimental parallel forwarding, ordering and PFCP ownership |
+| [UPF-V2-DEPLOYMENT.md](UPF-V2-DEPLOYMENT.md) | Isolated native backend configuration, diagnostics and rollback |
+| [UPF-V2-PERFORMANCE.md](UPF-V2-PERFORMANCE.md) | Native UPF validation, measured performance and qualification gates |
 | [BENCHMARKING.md](BENCHMARKING.md) | Reproducible single-session N3/N6 harness and profiling |
 | [HARDWARE-RECOMMENDATIONS.md](HARDWARE-RECOMMENDATIONS.md) | Observed hardware, NUMA and virtualization guidance |
 | [KERNEL-TUNING.md](KERNEL-TUNING.md) | Socket profiles and MTU budgets |

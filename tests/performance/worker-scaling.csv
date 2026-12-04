@@ -1,0 +1,10 @@
+name,mode,inner_bytes,pps,seconds,flows
+ul_one_flow,ul,1400,115000,4,1
+dl_one_flow,dl,1400,115000,4,1
+ul_16_flows,ul,1400,178571,4,16
+dl_16_flows,dl,1400,178571,4,16
+duplex_16_flows,bidir,1400,115000,4,16
+ul_64_flows,ul,1400,357143,4,64
+dl_64_flows,dl,1400,357143,4,64
+ul_small_packets,ul,64,200000,4,16
+dl_small_packets,dl,64,200000,4,16

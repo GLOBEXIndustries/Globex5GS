@@ -32,6 +32,7 @@ struct traffic {
     struct sockaddr_in destination;
     uint64_t start, finish;
     unsigned int offered, sent, received, duplicates, reordered, invalid, socket_drop;
+    unsigned int received_by_flow[MAX_FLOW];
     uint64_t samples[MAX_SAMPLE];
     unsigned int sample_count;
 };
@@ -306,6 +307,7 @@ static void *receive(void *argument)
             seen[sequence / 8] |= 1 << (sequence % 8);
             flow->received++;
             port -= 46000;
+            flow->received_by_flow[port]++;
             if (last[port] != UINT32_MAX && sequence < last[port])
                 flow->reordered++;
             else
@@ -412,12 +414,15 @@ int main(int argc, char **argv)
     printf("{\"offered\":%u,\"sent\":%u,\"received\":%u,\"duplicates\":%u,\"reordered\":%u,"
            "\"invalid\":%u,\"socket_drop\":%u,\"latency_samples\":%u,"
            "\"p50_us\":%.2f,\"p95_us\":%.2f,\"p99_us\":%.2f,\"max_sampled_us\":%.2f,"
-           "\"cpu_seconds\":%.4f}\n",
+           "\"cpu_seconds\":%.4f,\"received_by_flow\":[",
            traffic.offered, traffic.sent, traffic.received, traffic.duplicates, traffic.reordered,
            traffic.invalid, traffic.socket_drop, traffic.sample_count,
            percentile(&traffic, 50), percentile(&traffic, 95), percentile(&traffic, 99),
            percentile(&traffic, 100),
            cpu_finish.tv_sec - cpu_start.tv_sec +
            (cpu_finish.tv_nsec - cpu_start.tv_nsec) / 1e9);
+    for (unsigned int index = 0; index < traffic.flows; index++)
+        printf("%s%u", index ? "," : "", traffic.received_by_flow[index]);
+    puts("]}");
     return 0;
 }

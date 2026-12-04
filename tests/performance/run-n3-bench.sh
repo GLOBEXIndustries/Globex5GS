@@ -15,10 +15,12 @@ if [[ $$ != 1 ]]; then
         "${GLOBEX5GS_PERF_CPUS:-2,4,5,6,7}" "${GLOBEX5GS_PERF_PROFILER:-}" \
         "${GLOBEX5GS_PERF_RX_BATCH:-}" "${GLOBEX5GS_PERF_TX_BATCH:-}" \
         "${GLOBEX5GS_PERF_RX_BUFFER:-}" "${GLOBEX5GS_PERF_TX_BUFFER:-}" \
-        "${GLOBEX5GS_PERF_IPERF3:-}" "${GLOBEX5GS_PERF_TUN_QUEUE:-}"
+        "${GLOBEX5GS_PERF_IPERF3:-}" "${GLOBEX5GS_PERF_TUN_QUEUE:-}" \
+        "${GLOBEX5GS_PERF_WORKER_CPUS:-}" "${GLOBEX5GS_PERF_AMBR_GBPS:-}" \
+        "${GLOBEX5GS_PERF_NATIVE_STEERING:-}"
 fi
 
-[[ $EUID == 0 && $# == 15 ]]
+[[ $EUID == 0 && $# == 18 ]]
 [[ $(ip -o link show | cut -d: -f2 | xargs) == lo ]]
 user=$1
 build=$2
@@ -35,22 +37,57 @@ rx_buffer=${12}
 tx_buffer=${13}
 iperf=${14}
 tun_queue=${15}
+worker_cpus=${16}
+ambr_gbps=${17}
+n6_steering=${18}
 base_upf="$build/src/upf/globex5gs-upfd"
+registration="$adapter/registration-perf"
+if [[ ! -x $registration ]]; then
+    registration="$build/tests/registration/registration-perf"
+fi
+backend=socket
+workers=
+tun_flags=()
+if [[ -n $worker_cpus ]]; then
+    if [[ ! $worker_cpus =~ ^(0|[1-9][0-9]*)(,(0|[1-9][0-9]*))*$ ]]; then
+        echo 'GLOBEX5GS_PERF_WORKER_CPUS requires comma-separated CPU IDs.' >&2
+        exit 2
+    fi
+    IFS=, read -ra worker_list <<<"$worker_cpus"
+    workers=${#worker_list[@]}
+    backend=native
+    n6_steering=${n6_steering:-fixed}
+    tun_flags=(multi_queue)
+fi
 for option in "$rx_batch" "$tx_batch" "$rx_buffer" "$tx_buffer"; do
     [[ -z $option || $option =~ ^[0-9]+$ ]]
 done
 if [[ -n $tun_queue ]]; then
     [[ $tun_queue =~ ^[1-9][0-9]{0,4}$ && $tun_queue -le 65535 ]]
 fi
-if [[ -n $rx_batch$tx_batch$rx_buffer$tx_buffer && $upf == "$base_upf" ]]; then
-    echo 'Performance configuration overrides require an explicit Phase 0.7 candidate binary.' >&2
+if [[ -n $ambr_gbps ]]; then
+    [[ $ambr_gbps =~ ^[1-9][0-9]{0,3}$ && $ambr_gbps -le 4000 ]]
+fi
+if [[ -n $n6_steering ]] && [[ $backend != native || ! $n6_steering =~ ^(fixed|kernel)$ ]]; then
+    echo 'GLOBEX5GS_PERF_NATIVE_STEERING requires native workers and fixed or kernel.' >&2
+    exit 2
+fi
+if [[ -n $rx_batch$tx_batch$rx_buffer$tx_buffer$worker_cpus && $upf == "$base_upf" ]]; then
+    echo 'Performance configuration overrides require an explicit candidate binary outside the reference build.' >&2
     exit 2
 fi
 uid=$(id -u "$user")
 gid=$(id -g "$user")
-[[ $uid != 0 && -x $upf && -x $mongod && -x $build/tests/registration/registration-perf &&
+[[ $uid != 0 && -x $upf && -x $mongod && -x $registration &&
    -x $adapter/n3-traffic ]]
 as_user() { runuser -u "$user" -- "$@"; }
+registration_user=(runuser -u "$user" --)
+if [[ $n6_steering == fixed ]]; then
+    # Jammy setpriv recognizes CAP_BPF by its Linux capability number.
+    registration_user=(setpriv --reuid "$uid" --regid "$gid" --init-groups --reset-env \
+        '--inh-caps=-all,+cap_39' '--ambient-caps=-all,+cap_39' '--bounding-set=-all,+cap_39' \
+        --no-new-privs --)
+fi
 umask 077
 lab=$(as_user mktemp -d "$logs/n3-series.XXXXXX")
 printf 'N3 benchmark output: %s\n' "$lab"
@@ -70,7 +107,7 @@ cleanup() {
 trap cleanup EXIT
 
 ip link set lo up
-ip tuntap add name glbxtun mode tun user "$uid"
+ip tuntap add name glbxtun mode tun user "$uid" "${tun_flags[@]}"
 ip addr add 10.30.100.1/22 dev glbxtun
 ip -6 addr add 2001:db8:cafe::1/48 dev glbxtun nodad
 if [[ -n $tun_queue ]]; then
@@ -90,12 +127,19 @@ sysctl -qw net.ipv4.ip_forward=1
 ping -qc 1 -W 1 192.0.2.2 >/dev/null
 
 awk -v receive_batch="$rx_batch" -v transmit_batch="$tx_batch" \
-    -v receive_buffer="$rx_buffer" -v transmit_buffer="$tx_buffer" '
+    -v receive_buffer="$rx_buffer" -v transmit_buffer="$tx_buffer" \
+    -v backend="$backend" -v workers="$workers" -v worker_cpus="$worker_cpus" \
+    -v n6_steering="$n6_steering" '
     {
         print
-        if ($0 == "upf:" && (receive_batch transmit_batch receive_buffer transmit_buffer != "")) {
+        if ($0 == "upf:" && (receive_batch transmit_batch receive_buffer transmit_buffer workers != "")) {
             print "  performance:"
-            print "    backend: socket"
+            print "    backend: " backend
+            if (workers != "") {
+                print "    workers: " workers
+                print "    cpu_affinity: [" worker_cpus "]"
+                if (n6_steering != "") print "    n6_steering: " n6_steering
+            }
             if (receive_batch != "") print "    receive_batch: " receive_batch
             if (transmit_batch != "") print "    transmit_batch: " transmit_batch
             if (receive_buffer != "") print "    receive_buffer: " receive_buffer
@@ -109,13 +153,14 @@ if [[ $upf != "$base_upf" ]]; then
     chmod 0755 /run/perf-candidate-upf
     mount --bind /run/perf-candidate-upf "$base_upf"
 fi
-sha256sum "$upf" "$adapter/n3-traffic" "$build/tests/registration/registration-perf" |
+sha256sum "$upf" "$adapter/n3-traffic" "$registration" |
     tee "$lab/binaries.sha256"
 as_user "$mongod" --bind_ip 127.0.0.1 --port 27017 --dbpath "$db" \
     --nounixsocket --logpath "$lab/mongod.log" --fork
-as_user env DB_URI=mongodb://127.0.0.1:27017/globex5gs_performance \
+"${registration_user[@]}" env DB_URI=mongodb://127.0.0.1:27017/globex5gs_performance \
     GLOBEX5GS_PERF_READY="$lab/state" GLOBEX5GS_PERF_DONE="$lab/done" \
-    timeout 420s stdbuf -oL -eL "$build/tests/registration/registration-perf" \
+    GLOBEX5GS_PERF_AMBR_GBPS="$ambr_gbps" \
+    timeout 420s stdbuf -oL -eL "$registration" \
     -c "$lab/core.yaml" multi-ue-test >"$lab/session.log" 2>&1 &
 control=$!
 for _ in {1..600}; do
@@ -127,10 +172,25 @@ if [[ ! -s $lab/state ]]; then
     tail -n 70 "$lab/session.log" >&2
     exit 1
 fi
-pgrep -x globex5gs-upfd >"$lab/upf.pid"
+if [[ -n $ambr_gbps ]] &&
+        ! grep -Fq "Benchmark UE and session AMBR: $ambr_gbps Gbps in each direction" "$lab/session.log"; then
+    echo 'The registration fixture did not apply the requested AMBR. Rebuild the adapter.' >&2
+    exit 1
+fi
+pid=$(pgrep -x globex5gs-upfd)
+[[ $pid =~ ^[0-9]+$ ]]
+printf '%s\n' "$pid" >"$lab/upf.pid"
+loaded=$(sha256sum "/proc/$pid/exe")
+printf '%s\n' "$loaded" >"$lab/upf-loaded.sha256"
+read -r expected _ <"$lab/binaries.sha256"
+if [[ ${loaded%% *} != "$expected" ]]; then
+    echo 'Running UPF binary differs from the benchmark candidate.' >&2
+    exit 1
+fi
 ss -aunmp 'sport = :2152' >"$lab/upf-sockets.txt"
-printf 'UPF,gNB send,gNB receive,LAN send,LAN receive\n%s\n' "$cpus" >"$lab/cpu-affinity.csv"
-python3 "$(dirname "$launcher")/run-series.py" "$adapter/n3-traffic" "$matrix" "$lab" "$cpus" "$profiler" "$iperf"
+ip -details link show dev glbxtun >"$lab/tun-active.txt"
+printf 'UPF main,gNB send,gNB receive,LAN send,LAN receive\n%s\n' "$cpus" >"$lab/cpu-affinity.csv"
+python3 "$(dirname "$launcher")/run-series.py" "$adapter/n3-traffic" "$matrix" "$lab" "$cpus" "$profiler" "$iperf" "$worker_cpus"
 touch "$lab/done"
 wait "$control"
 control=

@@ -1,0 +1,5 @@
+name,mode,inner_bytes,pps,seconds,flows
+one_flow_uplink,ul,1200,5000,2,1
+multi_flow_uplink,ul,1200,5000,2,16
+multi_flow_downlink,dl,1200,5000,2,16
+multi_flow_duplex,bidir,1200,5000,2,16

@@ -1,0 +1,4 @@
+name,mode,inner_bytes,pps,seconds,flows,verify_order
+prime_uplink_single_flow,ul,1400,100000,3,1,yes
+downlink_after_uplink,dl,1400,100000,7,1,yes
+duplex_multi_flow,bidir,1400,25000,7,16,yes
