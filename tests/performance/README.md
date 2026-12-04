@@ -47,6 +47,18 @@ Generate a CSV for plotting delivered throughput by worker count with `python3 t
 
 Use `worker-order.csv` to check one downlink flow across the TUN learned-flow ageing window after uplink activity, then check 16 bidirectional flows. It fails on reordering, duplicates, invalid receive packets, missing flows, or changes in the worker handling a single flow during the case. Use `worker-soak.csv` for a separate 60-second bidirectional run with 16 flows within the held single session.
 
+## Check the 32-worker limit
+
+Prepare a fresh adapter with the current `prepare.py` to build the traffic endpoints with 512-flow support. The coverage matrix sends 512 flows in both directions through one session, first with 64-byte and then with 1,400-byte inner IP packets. Source ports range from 46,000 to 62,352 in steps of 32 to exercise steering when their low five bits are identical. The test checks all 32 forwarding workers in each direction, per-worker byte totals, equality with endpoint packet counts, delivery of every flow, and absence of loss or reordering. The other matrices retain consecutive source ports.
+
+```bash
+unset GLOBEX5GS_PERF_WORKER_CPUS GLOBEX5GS_PERF_NATIVE_STEERING
+bash tests/performance/run-n3-bench.sh --workers 32 \
+  "$BASE_BUILD" "$ADAPTER_DIR" "$MONGOD" "$LOG_DIR" tests/performance/worker-32.csv "$CANDIDATE_UPF"
+```
+
+`--workers 32` uses fixed steering and leaves forwarding worker affinity to the kernel. The control and traffic endpoints keep their five configured CPU pins. The test can oversubscribe the available CPUs and checks forwarding coverage and accounting. Use the pinned matrices to measure scaling.
+
 ## Separate profiling and TCP fixtures
 
 Set `GLOBEX5GS_PERF_PROFILER=strace` for syscall counts or set it to the absolute path of a Linux `perf` binary for software CPU-clock samples. Run these separately using `profile.csv`. Tracing changes timing and queue loss, so use its syscall counts and stacks for attribution.

@@ -15,10 +15,11 @@
 #include <unistd.h>
 
 #define BURST 32
-#define MAX_FLOW 64
+#define MAX_FLOW 512
 #define MAX_PACKET 1536
 #define MAX_SAMPLE 65536
 #define MAX_SEQUENCE (32U * 1024U * 1024U)
+#define FLOW_PORT_BASE 46000
 #define UDP_PORT 47000
 #define GTP_PORT 2152
 #define MAGIC 0x474c4258
@@ -26,7 +27,7 @@
 
 struct traffic {
     int gnb, tx, rx, rx_socket, inner, seconds, tx_cpu, rx_cpu;
-    unsigned int flows, pps, ul_teid, dl_teid, qfi;
+    unsigned int flows, port_stride, pps, ul_teid, dl_teid, qfi;
     int tx_socket[MAX_FLOW];
     struct in_addr ue, lan, upf;
     struct sockaddr_in destination;
@@ -105,6 +106,11 @@ static unsigned int ipv4_checksum(const unsigned char *data)
     return ~total & 0xffff;
 }
 
+static unsigned int flow_port(const struct traffic *traffic, unsigned int flow)
+{
+    return FLOW_PORT_BASE + flow * traffic->port_stride;
+}
+
 static void build_header(const struct traffic *traffic, unsigned char *packet,
         unsigned int flow)
 {
@@ -124,7 +130,7 @@ static void build_header(const struct traffic *traffic, unsigned char *packet,
     memcpy(ip + 12, &traffic->ue, 4);
     memcpy(ip + 16, &traffic->lan, 4);
     put16(ip + 10, ipv4_checksum(ip));
-    put16(ip + 20, 46000 + flow);
+    put16(ip + 20, flow_port(traffic, flow));
     put16(ip + 22, UDP_PORT);
     put16(ip + 24, traffic->inner - 20);
 }
@@ -272,7 +278,7 @@ static void *receive(void *argument)
         for (int index = 0; index < count; index++) {
             struct msghdr *message = &messages[index].msg_hdr;
             const unsigned char *payload = packets[index];
-            unsigned int sequence, port;
+            unsigned int sequence, port, id;
             uint64_t sent;
             for (struct cmsghdr *item = CMSG_FIRSTHDR(message); item;
                     item = CMSG_NXTHDR(message, item)) {
@@ -289,7 +295,14 @@ static void *receive(void *argument)
                 payload = NULL;
                 port = 0;
             }
-            if (!payload || port < 46000 || port >= 46000 + flow->flows || get32(payload) != MAGIC ||
+            id = port - FLOW_PORT_BASE;
+            if (flow->port_stride != 1) {
+                if (id % flow->port_stride)
+                    id = UINT32_MAX;
+                else
+                    id /= flow->port_stride;
+            }
+            if (!payload || port < FLOW_PORT_BASE || id >= flow->flows || get32(payload) != MAGIC ||
                     (sequence = get32(payload + 4)) >= MAX_SEQUENCE) {
                 flow->invalid++;
                 continue;
@@ -306,12 +319,11 @@ static void *receive(void *argument)
             }
             seen[sequence / 8] |= 1 << (sequence % 8);
             flow->received++;
-            port -= 46000;
-            flow->received_by_flow[port]++;
-            if (last[port] != UINT32_MAX && sequence < last[port])
+            flow->received_by_flow[id]++;
+            if (last[id] != UINT32_MAX && sequence < last[id])
                 flow->reordered++;
             else
-                last[port] = sequence;
+                last[id] = sequence;
             if (!(sequence & 63) && flow->sample_count < MAX_SAMPLE)
                 flow->samples[flow->sample_count++] = stamp - sent;
         }
@@ -352,8 +364,8 @@ int main(int argc, char **argv)
     unsigned long long begin;
     int fd;
 
-    if (argc != 17) {
-        fprintf(stderr, "side mode UE LAN gNB UPF UL-TEID DL-TEID QFI bytes pps sec flows txcpu rxcpu gate\n");
+    if (argc != 17 && argc != 18) {
+        fprintf(stderr, "side mode UE LAN gNB UPF UL-TEID DL-TEID QFI bytes pps sec flows txcpu rxcpu gate [port-stride]\n");
         return 2;
     }
     traffic.gnb = !strcmp(argv[1], "gnb");
@@ -372,6 +384,17 @@ int main(int argc, char **argv)
     traffic.flows = strtoul(argv[13], NULL, 10);
     traffic.tx_cpu = atoi(argv[14]);
     traffic.rx_cpu = atoi(argv[15]);
+    traffic.port_stride = 1;
+    if (argc == 18) {
+        char *end;
+        unsigned long stride = strtoul(argv[17], &end, 10);
+
+        if (end == argv[17] || *end || !stride || stride > UINT16_MAX - FLOW_PORT_BASE) {
+            fprintf(stderr, "invalid flow source port stride\n");
+            return 2;
+        }
+        traffic.port_stride = stride;
+    }
     if ((!traffic.tx && !traffic.rx) || traffic.inner < 64 || traffic.inner > 1400 ||
             traffic.seconds < 1 || traffic.seconds > 120 || !traffic.flows ||
             traffic.flows > MAX_FLOW || !traffic.qfi || traffic.qfi > 63 ||
@@ -380,13 +403,19 @@ int main(int argc, char **argv)
         fprintf(stderr, "invalid traffic configuration\n");
         return 2;
     }
+    if (flow_port(&traffic, traffic.flows - 1) > UINT16_MAX ||
+            ((UDP_PORT - FLOW_PORT_BASE) % traffic.port_stride == 0 &&
+             (UDP_PORT - FLOW_PORT_BASE) / traffic.port_stride < traffic.flows)) {
+        fprintf(stderr, "flow source ports overlap the receiver or exceed the UDP port range\n");
+        return 2;
+    }
     traffic.destination.sin_family = AF_INET;
     traffic.destination.sin_addr = traffic.gnb ? upf : traffic.ue;
     traffic.destination.sin_port = htons(traffic.gnb ? GTP_PORT : UDP_PORT);
     traffic.rx_socket = create_socket(local, traffic.gnb ? GTP_PORT : UDP_PORT, traffic.rx);
     if (!traffic.gnb && traffic.tx)
         for (unsigned int index = 0; index < traffic.flows; index++)
-            traffic.tx_socket[index] = create_socket(local, 46000 + index, 0);
+            traffic.tx_socket[index] = create_socket(local, flow_port(&traffic, index), 0);
     puts("ready");
     fflush(stdout);
     while ((fd = open(argv[16], O_RDONLY | O_CLOEXEC)) < 0) {

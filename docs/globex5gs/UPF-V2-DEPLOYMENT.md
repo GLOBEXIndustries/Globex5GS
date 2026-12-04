@@ -37,13 +37,13 @@ upf:
 
 | Setting | Native behaviour |
 | --- | --- |
-| `workers` | 1–16. When omitted, an affinity list supplies the count. Without a list, the engine selects up to four workers from the effective CPU affinity mask and leaves one logical CPU available when possible. |
+| `workers` | 1–32. When omitted, an affinity list supplies the count. Without a list, the engine selects up to four workers from the effective CPU affinity mask and leaves one logical CPU available when possible. An explicit unpinned count may exceed the available logical CPUs. Startup logs when workers will share CPUs. |
 | `cpu_affinity` | Optional list of distinct allowed Linux CPU IDs. Use one ID per worker if the count is explicit. Without it, the worker threads inherit the UPF process affinity. |
 | `n6_steering` | `fixed` is the native default and keeps eligible downlink flows on a stable queue. `kernel` uses Linux's learned mapping for diagnostics and can reorder a flow. With one worker, no steering program is needed. |
 | `receive_batch`, `transmit_batch` | Defaults of 16 for native I/O, with supported values of 1–32. |
 | `receive_buffer`, `transmit_buffer` | Requested bytes per GTP-U socket. Zero preserves the Linux default. The configured resource request applies to each worker socket and the control socket. |
 
-A successful start logs `UPF native socket backend` with the number of workers, TUN name and batch sizes. Missing multiqueue support, an invalid affinity layout and failure to create the reuseport group fail startup. The process may still receive noneligible traffic through the exception path. Inspect worker counters to verify that real traffic entered the native path.
+A successful start logs `UPF native socket backend` with the number of workers, TUN name and batch sizes. A 32-worker configuration opens 32 TUN queues and 33 GTP-U sockets, including the control socket. Reserve capacity for the PFCP owner and leave room for per-worker buffers and socket queues when setting process limits. Missing multiqueue support, an invalid affinity layout and failure to create the reuseport group fail startup. The process may still receive noneligible traffic through the exception path. Inspect worker counters to verify that real traffic entered the native path.
 
 ~~~bash
 pid=$(pgrep -x globex5gs-upfd)

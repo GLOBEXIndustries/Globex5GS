@@ -73,11 +73,11 @@ def thread_cpu(before, after, elapsed):
     return report
 
 
-def configure_threads(pid, control_cpu, worker_cpus):
+def configure_threads(pid, control_cpu, worker_count, worker_cpus):
     initial = thread_stats(pid)
     workers = {state["name"]: state for state in initial.values()
                if state["name"].startswith("glbx-fwd-")}
-    expected = [f"glbx-fwd-{index}" for index in range(len(worker_cpus))]
+    expected = [f"glbx-fwd-{index}" for index in range(worker_count)]
     if workers.keys() != set(expected):
         raise RuntimeError(f"Expected forwarding threads {expected}, found {list(workers)}")
     for name, cpu in zip(expected, worker_cpus):
@@ -282,6 +282,10 @@ def run_case(binary, lab, state, cpus, profiler, pid, case):
     gnb = [binary, "gnb", gnb_mode, *common, str(cpus[1]), str(cpus[2]), str(gate)]
     lan = ["ip", "netns", "exec", "perf-lan", binary, "lan", lan_mode, *common,
            str(cpus[3]), str(cpus[4]), str(gate)]
+    port_stride = int(case.get("source_port_stride") or 1)
+    if port_stride != 1:
+        gnb.append(str(port_stride))
+        lan.append(str(port_stride))
     children = []
     tracer = None
     with (lab / f"{name}.stderr").open("w") as diagnostics:
@@ -315,6 +319,7 @@ def run_case(binary, lab, state, cpus, profiler, pid, case):
             outcome = {
                 "name": name, "mode": mode, "pps_target_per_direction": pps,
                 "inner_bytes": size, "flows": flows, "seconds": seconds,
+                "source_port_stride": port_stride,
                 "upf_cpu_seconds": difference(before, process_times(pid)),
                 "upf_process": final_status,
                 "upf_context_switches": {
@@ -361,10 +366,36 @@ def verify_packet_order(record):
                 raise RuntimeError(f"{record['name']}: {direction} single flow used {active} workers")
 
 
+def verify_worker_coverage(record, worker_count):
+    verify_packet_order(record)
+    workers = record["upf_worker_counters"]
+    if workers.keys() != {str(index) for index in range(worker_count)}:
+        raise RuntimeError(f"{record['name']}: expected all {worker_count} worker metric labels")
+    if any(worker["drops"] for worker in workers.values()):
+        raise RuntimeError(f"{record['name']}: native workers dropped packets")
+
+    for direction in ("uplink", "downlink"):
+        leg = record[direction]
+        count = 0
+        for index, worker in workers.items():
+            packets = worker[direction + "_packets"]
+            if packets <= 0:
+                raise RuntimeError(f"{record['name']}: worker {index} did not forward {direction}")
+            if worker[direction + "_bytes"] != packets * record["inner_bytes"]:
+                raise RuntimeError(f"{record['name']}: worker {index} {direction} byte count differs")
+            count += packets
+        sender, receiver = leg["sender"], leg["receiver"]
+        if not (count == receiver["received"] == sender["sent"] == sender["offered"]):
+            raise RuntimeError(f"{record['name']}: {direction} packet totals differ at worker or endpoint")
+        if receiver["socket_drop"]:
+            raise RuntimeError(f"{record['name']}: {direction} receiver reported socket drops")
+
+
 def main():
-    binary, matrix, root, pinning, profiler, iperf, forwarding = sys.argv[1:]
+    binary, matrix, root, pinning, profiler, iperf, workers, forwarding = sys.argv[1:]
     lab = Path(root)
     cpus = list(map(int, pinning.split(",")))
+    worker_count = int(workers or 0)
     worker_cpus = list(map(int, forwarding.split(","))) if forwarding else []
     if len(cpus) != 5:
         raise ValueError("specify 5 distinct allowed CPU IDs: UPF,gNB TX,gNB RX,LAN TX,LAN RX")
@@ -372,10 +403,10 @@ def main():
     if len(set(assignment)) != len(assignment) or not set(assignment) <= os.sched_getaffinity(0):
         raise ValueError("UPF, endpoint and forwarding CPUs must all be distinct and allowed")
     pid = int((lab / "upf.pid").read_text().strip())
-    threads = configure_threads(pid, cpus[0], worker_cpus)
+    threads = configure_threads(pid, cpus[0], worker_count, worker_cpus)
     queues = tun_fds(pid)
-    if worker_cpus and len(queues) < len(worker_cpus):
-        raise RuntimeError(f"Expected at least {len(worker_cpus)} N6 descriptors, found {queues}")
+    if len(queues) < worker_count:
+        raise RuntimeError(f"Expected at least {worker_count} N6 descriptors, found {queues}")
     capability_fields = ("CapEff:", "CapAmb:")
     capabilities = dict(line.split() for line in Path(f"/proc/{pid}/status").read_text().splitlines()
                         if line.startswith(capability_fields))
@@ -384,6 +415,7 @@ def main():
         "executable": os.readlink(f"/proc/{pid}/exe"),
         "cgroup": Path(f"/proc/{pid}/cgroup").read_text().splitlines(),
         "capabilities": capabilities,
+        "worker_count": worker_count,
         "worker_cpus": worker_cpus,
         "threads": threads,
         "tun_fds": queues,
@@ -395,6 +427,10 @@ def main():
     state.insert(1, "192.0.2.2")
     with open(matrix, newline="") as stream:
         cases = list(csv.DictReader(stream))
+    for case in cases:
+        if case.get("verify_workers") and (
+                int(case["verify_workers"]) != worker_count or case["mode"] != "bidir"):
+            raise ValueError(f"{case['name']}: requires {case['verify_workers']} native workers and bidirectional UDP")
     tcp_modes = ("tcp-ul", "tcp-dl")
     if any(case["mode"] in tcp_modes for case in cases):
         create_ue_link(state[0])
@@ -408,7 +444,9 @@ def main():
             print(text, flush=True)
             results.write(text + "\n")
             results.flush()
-            if case.get("verify_order") == "yes":
+            if case.get("verify_workers"):
+                verify_worker_coverage(record, worker_count)
+            elif case.get("verify_order") == "yes":
                 verify_packet_order(record)
 
 

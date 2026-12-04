@@ -17,10 +17,9 @@ void upf_n3_socket_group_close(ogs_sock_t *worker_socks[],
 
 #if defined(__linux__) && defined(SO_REUSEPORT) && defined(SO_ATTACH_REUSEPORT_CBPF)
 #include <linux/filter.h>
-#include "ogs-gtp.h"
+#include "../context.h"
 
 #define UPF_N3_MAX_INSNS 256
-#define UPF_N3_MAX_WORKERS 64
 #define HASH_MULTIPLIER 16777619U
 
 enum {
@@ -188,6 +187,26 @@ static void emit_ipv6(upf_n3_filter_t *filter)
     }
 }
 
+static void fold_hash(upf_n3_filter_t *filter, unsigned int bits)
+{
+    emit(filter, BPF_LDX | BPF_MEM, MEM_HASH);
+    emit(filter, BPF_ALU | BPF_RSH | BPF_K, bits);
+    emit(filter, BPF_ALU | BPF_XOR | BPF_X, 0);
+}
+
+/* MurmurHash3's 32-bit finalizer mixes port bits into the low bucket bits.
+ * A single XOR-fold can send every flow in aligned port ranges to one queue. */
+static void finalize_hash(upf_n3_filter_t *filter)
+{
+    fold_hash(filter, 16);
+    emit(filter, BPF_ALU | BPF_MUL | BPF_K, 0x85ebca6bU);
+    emit(filter, BPF_ST, MEM_HASH);
+    fold_hash(filter, 13);
+    emit(filter, BPF_ALU | BPF_MUL | BPF_K, 0xc2b2ae35U);
+    emit(filter, BPF_ST, MEM_HASH);
+    fold_hash(filter, 16);
+}
+
 static void build_filter(upf_n3_filter_t *filter, unsigned int worker_count)
 {
     unsigned int ipv4, skip_ipv4;
@@ -207,9 +226,7 @@ static void build_filter(upf_n3_filter_t *filter, unsigned int worker_count)
     emit(filter, BPF_LDX | BPF_MEM, MEM_PORTS);
     emit(filter, BPF_LD | BPF_W | BPF_IND, 0);
     mix(filter);
-    emit(filter, BPF_ALU | BPF_RSH | BPF_K, 16);
-    emit(filter, BPF_LDX | BPF_MEM, MEM_HASH);
-    emit(filter, BPF_ALU | BPF_XOR | BPF_X, 0);
+    finalize_hash(filter);
     emit(filter, BPF_ALU | BPF_MOD | BPF_K, worker_count);
     emit(filter, BPF_ALU | BPF_ADD | BPF_K, 1);
     emit(filter, BPF_RET | BPF_A, 0);
@@ -252,9 +269,9 @@ int upf_n3_socket_group_open(ogs_socknode_t *node, unsigned int worker_count,
     char ip[OGS_ADDRSTRLEN];
 
     ogs_assert(node && node->addr && !node->sock && worker_socks);
-    if (worker_count == 0 || worker_count > UPF_N3_MAX_WORKERS) {
+    if (worker_count == 0 || worker_count > UPF_NATIVE_MAX_WORKERS) {
         ogs_error("UPF N3 socket group requires between 1 and %d workers",
-                UPF_N3_MAX_WORKERS);
+                UPF_NATIVE_MAX_WORKERS);
         return OGS_ERROR;
     }
     memset(worker_socks, 0, worker_count * sizeof(*worker_socks));

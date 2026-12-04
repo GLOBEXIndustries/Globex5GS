@@ -88,9 +88,9 @@ static struct {
     upf_native_exception_cb exception;
     ogs_pfcp_dev_t *dev;
     unsigned int count, ticks, receive_batch, transmit_batch;
-    int notify;
+    int notify, shutdown;
     bool stopped, paused, steering_attached;
-} native = {.notify = -1};
+} native = {.notify = -1, .shutdown = -1};
 
 static void pause_briefly(void)
 {
@@ -98,14 +98,19 @@ static void pause_briefly(void)
     nanosleep(&delay, NULL);
 }
 
-static void kick_control(void)
+static void signal_eventfd(int fd)
 {
     const uint64_t one = 1;
     ssize_t written;
 
     do {
-        written = write(native.notify, &one, sizeof(one));
+        written = write(fd, &one, sizeof(one));
     } while (written < 0 && errno == EINTR);
+}
+
+static void kick_control(void)
+{
+    signal_eventfd(native.notify);
 }
 
 struct ip_view {
@@ -458,7 +463,10 @@ static void receive_n6(struct native_worker *worker,
 static void *worker_main(void *arg)
 {
     struct native_worker *worker = arg;
-    struct pollfd fds[] = {{worker->n3, POLLIN, 0}, {worker->tun, POLLIN, 0}};
+    struct pollfd fds[] = {
+        {worker->n3, POLLIN, 0}, {worker->tun, POLLIN, 0},
+        {native.shutdown, POLLIN, 0},
+    };
     char name[16];
 
     snprintf(name, sizeof(name), "glbx-fwd-%u", worker->id);
@@ -478,8 +486,11 @@ static void *worker_main(void *arg)
             pause_briefly();
             continue;
         }
-        if (poll(fds, OGS_ARRAY_SIZE(fds), 20) <= 0)
+        if (poll(fds, OGS_ARRAY_SIZE(fds), -1) <= 0)
             continue;
+        /* Leave the shutdown notification readable until all workers exit. */
+        if (fds[2].revents & POLLIN)
+            break;
 
         /* A writer may pass between the first check and announcing a batch. */
         __atomic_store_n(&worker->active, true, __ATOMIC_SEQ_CST);
@@ -549,8 +560,13 @@ static void drain_native_events(short when, ogs_socket_t fd, void *unused)
 {
     unsigned int i;
     uint64_t wakeups;
+    ssize_t received;
+    bool more = false;
 
-    if (read(fd, &wakeups, sizeof(wakeups)) < 0 && errno != EAGAIN)
+    do {
+        received = read(fd, &wakeups, sizeof(wakeups));
+    } while (received < 0 && errno == EINTR);
+    if (received < 0 && errno != EAGAIN)
         return;
 
     for (i = 0; i < native.count; i++) {
@@ -559,8 +575,10 @@ static void drain_native_events(short when, ogs_socket_t fd, void *unused)
         drain_worker(worker, UPF_IO_MAX_BATCH);
         if (__atomic_load_n(&worker->exceptions.head, __ATOMIC_ACQUIRE) !=
                 __atomic_load_n(&worker->exceptions.tail, __ATOMIC_RELAXED))
-            kick_control();
+            more = true;
     }
+    if (more)
+        kick_control();
 }
 
 static void collect_native_metrics(void *unused)
@@ -595,8 +613,10 @@ int upf_native_worker_count(void)
     unsigned int i;
     int available;
 
-    if (sched_getaffinity(0, sizeof(allowed), &allowed) < 0)
+    if (sched_getaffinity(0, sizeof(allowed), &allowed) < 0) {
+        ogs_log_message(OGS_LOG_ERROR, errno, "Cannot read native UPF CPU affinity");
         return OGS_ERROR;
+    }
     available = CPU_COUNT(&allowed);
 
     for (i = 0; i < io->affinity_count; i++) {
@@ -610,11 +630,9 @@ int upf_native_worker_count(void)
     if (!io->workers)
         io->workers = io->affinity_count ?
             io->affinity_count : ogs_min(4, ogs_max(1, available - 1));
-    if ((int)io->workers > available) {
-        ogs_error("Native UPF requests %u workers in an affinity mask of %d CPUs",
+    if ((int)io->workers > available)
+        ogs_warn("Native UPF will schedule %u unpinned workers on %d CPUs",
                 io->workers, available);
-        return OGS_ERROR;
-    }
 
     return (int)io->workers;
 }
@@ -686,6 +704,9 @@ int upf_native_start(ogs_sock_t *const sockets[], ogs_pfcp_dev_t *dev,
     native.transmit_batch = io->transmit_batch;
     native.notify = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
     if (native.notify < 0)
+        goto fail;
+    native.shutdown = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    if (native.shutdown < 0)
         goto fail;
     native.poll = ogs_pollset_add(ogs_app()->pollset, OGS_POLLIN,
             native.notify, drain_native_events, NULL);
@@ -775,6 +796,8 @@ void upf_native_stop(void)
     unsigned int i, j;
 
     __atomic_store_n(&native.stopped, true, __ATOMIC_RELEASE);
+    if (native.shutdown >= 0)
+        signal_eventfd(native.shutdown);
     for (i = 0; i < native.count; i++) {
         struct native_worker *worker = native.workers[i];
 
@@ -811,6 +834,10 @@ void upf_native_stop(void)
     if (native.notify >= 0) {
         close(native.notify);
         native.notify = -1;
+    }
+    if (native.shutdown >= 0) {
+        close(native.shutdown);
+        native.shutdown = -1;
     }
     upf_dp_state_free(native.state);
     native.state = NULL;

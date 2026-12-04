@@ -11,7 +11,7 @@ import sys
 
 def rows(directory):
     layout = json.loads((directory / "upf-layout.json").read_text())
-    worker_count = len(layout["worker_cpus"])
+    worker_count = layout.get("worker_count", len(layout["worker_cpus"]))
     for line in (directory / "measurements.jsonl").read_text().splitlines():
         case = json.loads(line)
         if case["mode"].startswith("tcp"):

@@ -50,7 +50,7 @@ struct upf_route_trie_node;
 
 #define UPF_IO_MAX_BATCH 32
 #define UPF_IO_MAX_SOCKET_BUFFER (16U * 1024 * 1024)
-#define UPF_NATIVE_MAX_WORKERS 16
+#define UPF_NATIVE_MAX_WORKERS 32
 
 typedef struct upf_io_config_s {
     unsigned int receive_batch;

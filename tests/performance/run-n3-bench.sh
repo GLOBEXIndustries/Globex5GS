@@ -3,8 +3,17 @@ set -euo pipefail
 
 launcher=$(realpath -- "$0")
 if [[ $$ != 1 ]]; then
+    worker_count=
+    if [[ ${1:-} == --workers && $# -ge 2 ]]; then
+        worker_count=$2
+        if [[ ! $worker_count =~ ^[1-9][0-9]?$ || $worker_count -gt 32 ]]; then
+            echo 'Specify 1 to 32 native UPF workers.' >&2
+            exit 2
+        fi
+        shift 2
+    fi
     if [[ $EUID == 0 || ( $# -ne 5 && $# -ne 6 ) ]]; then
-        echo "Run as the build user: $0 BASE_BUILD ADAPTER_DIR MONGOD LOG_DIR MATRIX [UPF_BINARY]" >&2
+        echo "Run as the build user: $0 [--workers COUNT] BASE_BUILD ADAPTER_DIR MONGOD LOG_DIR MATRIX [UPF_BINARY]" >&2
         exit 2
     fi
     build=$(realpath -e -- "$1")
@@ -17,10 +26,10 @@ if [[ $$ != 1 ]]; then
         "${GLOBEX5GS_PERF_RX_BUFFER:-}" "${GLOBEX5GS_PERF_TX_BUFFER:-}" \
         "${GLOBEX5GS_PERF_IPERF3:-}" "${GLOBEX5GS_PERF_TUN_QUEUE:-}" \
         "${GLOBEX5GS_PERF_WORKER_CPUS:-}" "${GLOBEX5GS_PERF_AMBR_GBPS:-}" \
-        "${GLOBEX5GS_PERF_NATIVE_STEERING:-}"
+        "${GLOBEX5GS_PERF_NATIVE_STEERING:-}" "$worker_count"
 fi
 
-[[ $EUID == 0 && $# == 18 ]]
+[[ $EUID == 0 && $# == 19 ]]
 [[ $(ip -o link show | cut -d: -f2 | xargs) == lo ]]
 user=$1
 build=$2
@@ -46,7 +55,7 @@ if [[ ! -x $registration ]]; then
     registration="$build/tests/registration/registration-perf"
 fi
 backend=socket
-workers=
+workers=${19}
 tun_flags=()
 if [[ -n $worker_cpus ]]; then
     if [[ ! $worker_cpus =~ ^(0|[1-9][0-9]*)(,(0|[1-9][0-9]*))*$ ]]; then
@@ -54,7 +63,14 @@ if [[ -n $worker_cpus ]]; then
         exit 2
     fi
     IFS=, read -ra worker_list <<<"$worker_cpus"
+    if [[ -n $workers && $workers -ne ${#worker_list[@]} ]]; then
+        echo 'Use one forwarding CPU per configured worker.' >&2
+        exit 2
+    fi
     workers=${#worker_list[@]}
+fi
+if [[ -n $workers ]]; then
+    [[ $workers =~ ^[1-9][0-9]?$ && $workers -le 32 ]]
     backend=native
     n6_steering=${n6_steering:-fixed}
     tun_flags=(multi_queue)
@@ -72,7 +88,7 @@ if [[ -n $n6_steering ]] && [[ $backend != native || ! $n6_steering =~ ^(fixed|k
     echo 'GLOBEX5GS_PERF_NATIVE_STEERING requires native workers and fixed or kernel.' >&2
     exit 2
 fi
-if [[ -n $rx_batch$tx_batch$rx_buffer$tx_buffer$worker_cpus && $upf == "$base_upf" ]]; then
+if [[ -n $rx_batch$tx_batch$rx_buffer$tx_buffer$workers && $upf == "$base_upf" ]]; then
     echo 'Performance configuration overrides require an explicit candidate binary outside the reference build.' >&2
     exit 2
 fi
@@ -137,7 +153,7 @@ awk -v receive_batch="$rx_batch" -v transmit_batch="$tx_batch" \
             print "    backend: " backend
             if (workers != "") {
                 print "    workers: " workers
-                print "    cpu_affinity: [" worker_cpus "]"
+                if (worker_cpus != "") print "    cpu_affinity: [" worker_cpus "]"
                 if (n6_steering != "") print "    n6_steering: " n6_steering
             }
             if (receive_batch != "") print "    receive_batch: " receive_batch
@@ -190,7 +206,7 @@ fi
 ss -aunmp 'sport = :2152' >"$lab/upf-sockets.txt"
 ip -details link show dev glbxtun >"$lab/tun-active.txt"
 printf 'UPF main,gNB send,gNB receive,LAN send,LAN receive\n%s\n' "$cpus" >"$lab/cpu-affinity.csv"
-python3 "$(dirname "$launcher")/run-series.py" "$adapter/n3-traffic" "$matrix" "$lab" "$cpus" "$profiler" "$iperf" "$worker_cpus"
+python3 "$(dirname "$launcher")/run-series.py" "$adapter/n3-traffic" "$matrix" "$lab" "$cpus" "$profiler" "$iperf" "$workers" "$worker_cpus"
 touch "$lab/done"
 wait "$control"
 control=

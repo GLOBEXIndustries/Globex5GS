@@ -70,6 +70,26 @@ static void mix_protocol(n6_filter_t *filter, unsigned int offset)
     mix(filter);
 }
 
+static void fold_hash(n6_filter_t *filter, unsigned int bits)
+{
+    emit(filter, BPF_ALU | BPF_MOV | BPF_X, BPF_REG_0, BPF_REG_7, 0);
+    emit(filter, BPF_ALU | BPF_RSH | BPF_K, BPF_REG_0, 0, bits);
+    emit(filter, BPF_ALU | BPF_XOR | BPF_X, BPF_REG_0, BPF_REG_7, 0);
+}
+
+/* MurmurHash3's 32-bit finalizer diffuses aligned port ranges across queues.
+ * The driver takes the low 16 bits modulo its active queue count. */
+static void finalize_hash(n6_filter_t *filter)
+{
+    fold_hash(filter, 16);
+    emit(filter, BPF_ALU | BPF_MUL | BPF_K, BPF_REG_0, 0, 0x85ebca6bU);
+    emit(filter, BPF_ALU | BPF_MOV | BPF_X, BPF_REG_7, BPF_REG_0, 0);
+    fold_hash(filter, 13);
+    emit(filter, BPF_ALU | BPF_MUL | BPF_K, BPF_REG_0, 0, 0xc2b2ae35U);
+    emit(filter, BPF_ALU | BPF_MOV | BPF_X, BPF_REG_7, BPF_REG_0, 0);
+    fold_hash(filter, 16);
+}
+
 static void build_filter(n6_filter_t *filter)
 {
     unsigned int ipv4, ipv6, ipv6_ports, bad_ihl, fragment, tcp, no_ports;
@@ -113,10 +133,7 @@ static void build_filter(n6_filter_t *filter)
     patch_jump(filter, no_ports, finish);
     patch_jump(filter, fragment, finish);
     patch_jump(filter, bad_ihl, finish);
-    /* The driver takes the low 16 bits modulo its active queue count. */
-    emit(filter, BPF_ALU | BPF_MOV | BPF_X, BPF_REG_0, BPF_REG_7, 0);
-    emit(filter, BPF_ALU | BPF_RSH | BPF_K, BPF_REG_0, 0, 16);
-    emit(filter, BPF_ALU | BPF_XOR | BPF_X, BPF_REG_0, BPF_REG_7, 0);
+    finalize_hash(filter);
     emit(filter, BPF_JMP | BPF_EXIT, 0, 0, 0);
 }
 

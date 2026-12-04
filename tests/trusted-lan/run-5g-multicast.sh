@@ -13,8 +13,8 @@ if [[ $$ != 1 ]]; then
         exit 2
     fi
     workers=${GLOBEX5GS_TEST_UPF_WORKERS:-}
-    if [[ -n $workers ]] && ! [[ $workers =~ ^([1-9]|1[0-6])$ ]]; then
-        echo 'GLOBEX5GS_TEST_UPF_WORKERS must be between 1 and 16.' >&2
+    if [[ -n $workers ]] && ! [[ $workers =~ ^([1-9]|[12][0-9]|3[0-2])$ ]]; then
+        echo 'GLOBEX5GS_TEST_UPF_WORKERS must be between 1 and 32.' >&2
         exit 2
     fi
     exec sudo unshare --mount --propagation private --net --pid --fork \

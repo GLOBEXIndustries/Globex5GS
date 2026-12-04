@@ -45,7 +45,7 @@ upf:
 #    transmit_buffer: 0
 # The native backend is experimental and needs one N3 bind and a
 # preconfigured multiqueue IP TUN. See the UPF v2 deployment guide.
-#    workers: 4
+#    workers: 4          # 1–32. Omit for automatic sizing.
 #    cpu_affinity: [2, 8, 9, 10]
 #    n6_steering: fixed   # Multiple workers require CAP_BPF for fixed steering.
   metrics:
